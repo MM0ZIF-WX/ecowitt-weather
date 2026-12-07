@@ -1,0 +1,847 @@
+<?php
+/**
+ * Canvas Gauges integration.
+ *
+ * @package EcowittWeather
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Registers gauge shortcodes and assets.
+ */
+class Ecowitt_Weather_Gauges {
+
+	/**
+	 * Canvas Gauges library version.
+	 */
+	const GAUGE_LIBRARY_VERSION = '2.1.7';
+
+	/**
+	 * Generic shortcode.
+	 */
+	const GAUGE_SHORTCODE = 'ecowitt_gauge';
+
+	/**
+	 * Generic shortcode alias.
+	 */
+	const GAUGE_SHORTCODE_ALIAS = 'ecowitt_sensor_gauge';
+
+	/**
+	 * All-sensors gauge shortcode.
+	 */
+	const ALL_GAUGES_SHORTCODE = 'ecowitt_all_gauges';
+
+	/**
+	 * Per-sensor shortcode tag => sensor key map.
+	 *
+	 * @var array
+	 */
+	private static $sensor_tags = array();
+
+	/**
+	 * Whether hooks have been registered.
+	 *
+	 * @var bool
+	 */
+	private static $hooks_registered = false;
+
+	/**
+	 * Register shortcodes + read-only AJAX refresh endpoints.
+	 */
+	public static function init() {
+		if ( ! self::$hooks_registered ) {
+			add_action( 'wp_ajax_ecowitt_weather_sensors', array( __CLASS__, 'ajax_sensors' ) );
+			add_action( 'wp_ajax_nopriv_ecowitt_weather_sensors', array( __CLASS__, 'ajax_sensors' ) );
+			self::$hooks_registered = true;
+		}
+
+		self::register_shortcodes();
+	}
+
+	/**
+	 * Register shortcodes.
+	 */
+	public static function register_shortcodes() {
+		if ( ! function_exists( 'add_shortcode' ) ) {
+			return;
+		}
+
+		self::add( self::GAUGE_SHORTCODE, array( __CLASS__, 'render_gauge_shortcode' ) );
+		self::add( self::GAUGE_SHORTCODE_ALIAS, array( __CLASS__, 'render_gauge_shortcode' ) );
+		self::add( self::ALL_GAUGES_SHORTCODE, array( __CLASS__, 'render_all_gauges_shortcode' ) );
+
+		if ( ! class_exists( 'Ecowitt_Weather_Shortcodes' ) ) {
+			return;
+		}
+
+		foreach ( Ecowitt_Weather_Shortcodes::sensor_keys() as $key ) {
+			self::register_sensor_shortcode( $key );
+		}
+	}
+
+	/**
+	 * Register a generated per-sensor gauge shortcode.
+	 *
+	 * @param string $key Sensor key.
+	 * @return string Generated shortcode tag, or empty string.
+	 */
+	public static function register_sensor_shortcode( $key ) {
+		if ( ! function_exists( 'add_shortcode' ) || ! class_exists( 'Ecowitt_Weather_Shortcodes' ) ) {
+			return '';
+		}
+
+		$key = Ecowitt_Weather_Renderer::sanitize_sensor_key( $key );
+		if ( '' === $key ) {
+			return '';
+		}
+
+		$plain_tag = Ecowitt_Weather_Shortcodes::shortcode_name_for_sensor( $key );
+		if ( '' === $plain_tag ) {
+			return '';
+		}
+
+		$tag = $plain_tag . '_gauge';
+		if ( ! shortcode_exists( $tag ) ) {
+			self::$sensor_tags[ $tag ] = $key;
+			add_shortcode( $tag, array( __CLASS__, 'render_registered_gauge' ) );
+		} elseif ( ! isset( self::$sensor_tags[ $tag ] ) ) {
+			self::$sensor_tags[ $tag ] = $key;
+		}
+
+		return $tag;
+	}
+
+	/**
+	 * Alias called `register` for symmetry with other shortcodes.
+	 */
+	public static function register() {
+		self::register_shortcodes();
+	}
+
+	/**
+	 * Render `[ecowitt_gauge sensor="outdoor.temperature"]`.
+	 *
+	 * @param array  $atts Shortcode attributes.
+	 * @param string $content Enclosed content (unused).
+	 * @param string $tag Shortcode tag.
+	 * @return string
+	 */
+	public static function render_gauge_shortcode( $atts = array(), $content = '', $tag = self::GAUGE_SHORTCODE ) {
+		$atts = is_array( $atts ) ? $atts : array();
+		$key  = '';
+
+		if ( ! empty( $atts['sensor'] ) ) {
+			$key = (string) $atts['sensor'];
+		} elseif ( ! empty( $atts['key'] ) ) {
+			$key = (string) $atts['key'];
+		} elseif ( ! empty( $atts['field'] ) ) {
+			$key = (string) $atts['field'];
+		}
+
+		return self::render_gauge( $key, $atts, $tag ? $tag : self::GAUGE_SHORTCODE );
+	}
+
+	/**
+	 * Render a registered per-sensor gauge shortcode.
+	 *
+	 * @param array  $atts Shortcode attributes.
+	 * @param string $content Enclosed content (unused).
+	 * @param string $tag Shortcode tag.
+	 * @return string
+	 */
+	public static function render_registered_gauge( $atts = array(), $content = '', $tag = '' ) {
+		$atts = is_array( $atts ) ? $atts : array();
+		$key  = isset( self::$sensor_tags[ $tag ] ) ? self::$sensor_tags[ $tag ] : '';
+
+		if ( '' === $key && ! empty( $atts['sensor'] ) ) {
+			$key = (string) $atts['sensor'];
+		}
+
+		return self::render_gauge( $key, $atts, $tag ? $tag : self::GAUGE_SHORTCODE );
+	}
+
+	/**
+	 * Render `[ecowitt_all_gauges]`.
+	 *
+	 * @param array  $atts Shortcode attributes.
+	 * @param string $content Enclosed content (unused).
+	 * @param string $tag Shortcode tag.
+	 * @return string
+	 */
+	public static function render_all_gauges_shortcode( $atts = array(), $content = '', $tag = self::ALL_GAUGES_SHORTCODE ) {
+		$atts = is_array( $atts ) ? $atts : array();
+
+		$result = Ecowitt_Weather_API::get_realtime();
+		if ( empty( $result['success'] ) ) {
+			$message = ! empty( $result['error'] ) ? (string) $result['error'] : __( 'Weather data is currently unavailable.', 'ecowitt-weather' );
+			return Ecowitt_Weather_Renderer::render_error( $message, $tag ? $tag : self::ALL_GAUGES_SHORTCODE );
+		}
+
+		$sensors = isset( $result['sensors'] ) && is_array( $result['sensors'] ) ? $result['sensors'] : array();
+		$sensors = self::numeric_sensors( $sensors );
+
+		if ( ! empty( $atts['group'] ) ) {
+			$group   = strtolower( trim( (string) $atts['group'] ) );
+			$sensors = array_filter(
+				$sensors,
+				function ( $sensor, $key ) use ( $group ) {
+					$parts = explode( '.', (string) $key );
+					return strtolower( (string) $parts[0] ) === $group;
+				},
+				ARRAY_FILTER_USE_BOTH
+			);
+		}
+
+		if ( ! empty( $atts['search'] ) ) {
+			$search  = strtolower( trim( (string) $atts['search'] ) );
+			$sensors = array_filter(
+				$sensors,
+				function ( $sensor, $key ) use ( $search ) {
+					$haystack = strtolower( (string) $key . ' ' . Ecowitt_Weather_Renderer::humanize_sensor_key( (string) $key ) );
+					return false !== strpos( $haystack, $search );
+				},
+				ARRAY_FILTER_USE_BOTH
+			);
+		}
+
+		ksort( $sensors );
+
+		if ( empty( $sensors ) ) {
+			return Ecowitt_Weather_Renderer::render_error( __( 'No numeric sensors found.', 'ecowitt-weather' ), $tag ? $tag : self::ALL_GAUGES_SHORTCODE );
+		}
+
+		$classes = array( 'ecowitt-all-gauges', 'ecowitt-weather' );
+		if ( ! empty( $atts['class'] ) ) {
+			$classes[] = (string) $atts['class'];
+		}
+
+		$html = '<div class="' . esc_attr( implode( ' ', array_map( 'sanitize_html_class', $classes ) ) ) . '">';
+		foreach ( $sensors as $key => $sensor ) {
+			$sensor_atts           = $atts;
+			$sensor_atts['sensor'] = (string) $key;
+			if ( empty( $sensor_atts['title'] ) ) {
+				$sensor_atts['title'] = Ecowitt_Weather_Renderer::humanize_sensor_key( (string) $key );
+			}
+			$html .= self::render_gauge( (string) $key, $sensor_atts, $tag ? $tag : self::ALL_GAUGES_SHORTCODE );
+		}
+		$html .= '</div>';
+
+		return $html;
+	}
+
+	/**
+	 * Render one sensor as a canvas gauge.
+	 *
+	 * @param string $key  Ecowitt sensor key.
+	 * @param array  $atts Shortcode attributes.
+	 * @param string $tag  Shortcode tag.
+	 * @return string
+	 */
+	public static function render_gauge( $key, $atts = array(), $tag = self::GAUGE_SHORTCODE ) {
+		$key = Ecowitt_Weather_Renderer::sanitize_sensor_key( $key );
+		if ( '' === $key ) {
+			return Ecowitt_Weather_Renderer::render_error( __( 'No sensor specified.', 'ecowitt-weather' ), $tag );
+		}
+
+		self::register_sensor_shortcode( $key );
+		if ( class_exists( 'Ecowitt_Weather_Shortcodes' ) ) {
+			Ecowitt_Weather_Shortcodes::register_sensor_shortcode( $key );
+		}
+
+		$result = Ecowitt_Weather_API::get_realtime();
+		if ( empty( $result['success'] ) ) {
+			$message = ! empty( $result['error'] ) ? (string) $result['error'] : __( 'Weather data is currently unavailable.', 'ecowitt-weather' );
+			return Ecowitt_Weather_Renderer::render_error( $message, $tag );
+		}
+
+		$sensors = isset( $result['sensors'] ) && is_array( $result['sensors'] ) ? $result['sensors'] : array();
+		if ( ! isset( $sensors[ $key ] ) || ! is_array( $sensors[ $key ] ) ) {
+			/* translators: %s: Ecowitt sensor key. */
+			return Ecowitt_Weather_Renderer::render_error( sprintf( __( 'Sensor not found: %s', 'ecowitt-weather' ), $key ), $tag );
+		}
+
+		$sensor = $sensors[ $key ];
+		if ( ! isset( $sensor['value'] ) || ! is_scalar( $sensor['value'] ) || ! is_numeric( $sensor['value'] ) ) {
+			/* translators: %s: Ecowitt sensor key. */
+			return Ecowitt_Weather_Renderer::render_error( sprintf( __( 'Sensor is not numeric: %s', 'ecowitt-weather' ), $key ), $tag );
+		}
+
+		$atts   = is_array( $atts ) ? $atts : array();
+		$config = self::gauge_config( $key, $sensor, $atts, $tag );
+		$id     = function_exists( 'wp_unique_id' ) ? wp_unique_id( 'ecowitt-gauge-' ) : uniqid( 'ecowitt-gauge-' );
+
+		$classes = array( 'ecowitt-gauge', 'ecowitt-weather-gauge', 'ecowitt-gauge-' . $config['type'] );
+		if ( ! empty( $atts['class'] ) ) {
+			$classes[] = (string) $atts['class'];
+		}
+		$class_attr = implode( ' ', array_map( 'sanitize_html_class', $classes ) );
+
+		self::enqueue();
+
+		$json_config = wp_json_encode( $config );
+		if ( false === $json_config ) {
+			return Ecowitt_Weather_Renderer::render_error( __( 'Unable to encode gauge configuration.', 'ecowitt-weather' ), $tag );
+		}
+
+		$value       = (float) $sensor['value'];
+		$unit        = isset( $sensor['unit'] ) && is_scalar( $sensor['unit'] ) ? (string) $sensor['unit'] : '';
+		$unit        = ! empty( $config['options']['units'] ) ? (string) $config['options']['units'] : $unit;
+		$sensor_name = Ecowitt_Weather_Renderer::humanize_sensor_key( $key );
+		$aria_label  = trim( $config['options']['title'] . ' ' . $value . ' ' . $unit );
+		$formatted   = trim( (string) $value . ' ' . $unit );
+
+		$html  = '<div class="ecowitt-gauge-wrapper" data-ecowitt-sensor="' . esc_attr( $key ) . '">';
+		$html .= '<canvas id="' . esc_attr( $id ) . '" class="' . esc_attr( $class_attr ) . '" width="' . esc_attr( (string) $config['options']['width'] ) . '" height="' . esc_attr( (string) $config['options']['height'] ) . '" data-ecowitt-gauge="' . esc_attr( (string) $json_config ) . '" role="img" aria-label="' . esc_attr( $aria_label ) . '">';
+		$html .= esc_html( $formatted );
+		$html .= '</canvas>';
+		$html .= '<span class="ecowitt-gauge-reading screen-reader-text ecowitt-gauge-fallback" data-ecowitt-value="' . esc_attr( (string) $value ) . '">' . esc_html( $sensor_name . ': ' . $formatted ) . '</span>';
+		$html .= '</div>';
+
+		return $html;
+	}
+
+	/**
+	 * Build Canvas Gauges config for a sensor.
+	 *
+	 * @param string $key    Sensor key.
+	 * @param array  $sensor Sensor record.
+	 * @param array  $atts   Shortcode attributes.
+	 * @param string $tag    Shortcode tag.
+	 * @return array
+	 */
+	private static function gauge_config( $key, array $sensor, array $atts, $tag = '' ) {
+		$unit  = isset( $sensor['unit'] ) && is_scalar( $sensor['unit'] ) ? (string) $sensor['unit'] : '';
+		$value = isset( $sensor['value'] ) && is_numeric( $sensor['value'] ) ? (float) $sensor['value'] : 0.0;
+		$title = ! empty( $atts['title'] ) ? (string) $atts['title'] : ( ! empty( $atts['label'] ) && ! in_array( strtolower( (string) $atts['label'] ), array( 'false', '0', 'no', 'off' ), true ) ? (string) $atts['label'] : Ecowitt_Weather_Renderer::humanize_sensor_key( $key ) );
+
+		$units_override = '';
+		if ( ! empty( $atts['units'] ) ) {
+			$units_override = (string) $atts['units'];
+		} elseif ( ! empty( $atts['unit'] ) && ! in_array( strtolower( (string) $atts['unit'] ), array( 'false', '0', 'no', 'off', 'hide' ), true ) ) {
+			$units_override = (string) $atts['unit'];
+		}
+		$units = '' !== $units_override ? $units_override : $unit;
+
+		$inferred = self::inferred_profile( $key, $unit, $value );
+		$type     = isset( $atts['type'] ) ? strtolower( trim( (string) $atts['type'] ) ) : 'auto';
+		if ( ! in_array( $type, array( 'radial', 'linear' ), true ) ) {
+			$type = $inferred['type'];
+		}
+
+		$min = self::numeric_att( $atts, array( 'min', 'min_value', 'minvalue' ), $inferred['min'] );
+		$max = self::numeric_att( $atts, array( 'max', 'max_value', 'maxvalue' ), $inferred['max'] );
+		if ( $max <= $min ) {
+			$max = $min + max( 1.0, abs( $min ) * 0.1 );
+		}
+
+		$size_default = 'linear' === $type ? array( 140, 320 ) : array( 300, 300 );
+		if ( 'linear' === $type && ! empty( $atts['orientation'] ) && 'horizontal' === strtolower( (string) $atts['orientation'] ) ) {
+			$size_default = array( 320, 140 );
+		}
+
+		$size = isset( $atts['size'] ) && is_numeric( $atts['size'] ) ? max( 80, (float) $atts['size'] ) : null;
+		if ( null !== $size ) {
+			$size_default = array( $size, $size );
+		}
+
+		$width  = isset( $atts['width'] ) && is_numeric( $atts['width'] ) ? max( 80, (int) $atts['width'] ) : $size_default[0];
+		$height = isset( $atts['height'] ) && is_numeric( $atts['height'] ) ? max( 80, (int) $atts['height'] ) : $size_default[1];
+		$width  = (int) $width;
+		$height = (int) $height;
+
+		$options = array(
+			'width'             => $width,
+			'height'            => $height,
+			'minValue'          => $min,
+			'maxValue'          => $max,
+			'value'             => $value,
+			'units'             => $units,
+			'title'             => $title,
+			'majorTicks'        => isset( $inferred['majorTicks'] ) ? $inferred['majorTicks'] : self::default_ticks( $min, $max ),
+			'minorTicks'        => isset( $inferred['minorTicks'] ) ? $inferred['minorTicks'] : 10,
+			'highlights'        => isset( $inferred['highlights'] ) ? $inferred['highlights'] : array(),
+			'animation'         => self::attr_bool( isset( $atts['animation'] ) ? $atts['animation'] : 'true', true ),
+			'animationDuration' => self::numeric_att( $atts, array( 'animation_duration' ), 500 ),
+			'valueInt'          => 3,
+			'valueDec'          => self::numeric_att( $atts, array( 'precision', 'value_dec' ), isset( $inferred['valueDec'] ) ? $inferred['valueDec'] : 1 ),
+			'borders'           => self::attr_bool( isset( $atts['borders'] ) ? $atts['borders'] : 'true', true ),
+		);
+
+		if ( ! empty( $inferred['ticksAngle'] ) ) {
+			$options['ticksAngle'] = $inferred['ticksAngle'];
+		}
+		if ( isset( $inferred['startAngle'] ) ) {
+			$options['startAngle'] = $inferred['startAngle'];
+		}
+		if ( ! empty( $inferred['exactTicks'] ) ) {
+			$options['exactTicks'] = true;
+		}
+		if ( 'wind.wind_direction' === $key || self::key_contains( $key, 'wind_direction' ) ) {
+			$options['ticksAngle'] = 360;
+			$options['startAngle'] = 180;
+			$options['majorTicks'] = array( 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N' );
+			$options['minorTicks'] = 22;
+			$options['highlights'] = array();
+			$options['valueDec']   = 0;
+		}
+
+		if ( 'linear' === $type ) {
+			$options['barBeginCircle'] = false;
+			$options['borderRadius']   = self::numeric_att( $atts, array( 'border_radius' ), 4 );
+			$options['barWidth']       = self::numeric_att( $atts, array( 'bar_width' ), isset( $inferred['barWidth'] ) ? $inferred['barWidth'] : 8 );
+			if ( ! empty( $atts['orientation'] ) && 'horizontal' === strtolower( (string) $atts['orientation'] ) ) {
+				$options['width']  = $width;
+				$options['height'] = $height;
+			}
+		} else {
+			$options['barWidth']     = self::numeric_att( $atts, array( 'bar_width' ), isset( $inferred['barWidth'] ) ? $inferred['barWidth'] : 0 );
+			$options['needleType']   = ! empty( $atts['needle_type'] ) ? (string) $atts['needle_type'] : ( isset( $inferred['needleType'] ) ? $inferred['needleType'] : 'arrow' );
+			$options['colorPlate']   = ! empty( $atts['color_plate'] ) ? (string) $atts['color_plate'] : '#fff';
+			$options['colorNumbers'] = ! empty( $atts['color_numbers'] ) ? (string) $atts['color_numbers'] : '#444';
+		}
+
+		if ( ! empty( $atts['highlights'] ) ) {
+			$decoded = json_decode( (string) $atts['highlights'], true );
+			if ( is_array( $decoded ) ) {
+				$options['highlights'] = self::sanitize_highlights( $decoded );
+			}
+		}
+
+		if ( ! empty( $atts['major_ticks'] ) ) {
+			$major_ticks = array_map( 'trim', explode( ',', (string) $atts['major_ticks'] ) );
+			if ( ! empty( $major_ticks ) ) {
+				$options['majorTicks'] = $major_ticks;
+			}
+		}
+
+		// Numeric major ticks are preferable when all entries are numeric.
+		if ( isset( $options['majorTicks'] ) && is_array( $options['majorTicks'] ) && count( $options['majorTicks'] ) > 1 ) {
+			$all_numeric = true;
+			foreach ( $options['majorTicks'] as $tick ) {
+				if ( ! is_numeric( $tick ) ) {
+					$all_numeric = false;
+					break;
+				}
+			}
+			if ( $all_numeric ) {
+				$options['majorTicks'] = array_map( 'floatval', $options['majorTicks'] );
+			}
+		}
+
+		$refresh = self::numeric_att( $atts, array( 'refresh', 'refresh_interval' ), self::refresh_default( $key ) );
+		$refresh = max( 0, (int) $refresh );
+		if ( $refresh > 0 && $refresh < 30 ) {
+			$refresh = 30;
+		}
+
+		return array(
+			'sensor'  => $key,
+			'type'    => $type,
+			'refresh' => $refresh,
+			'options' => $options,
+			'tag'     => $tag,
+		);
+	}
+
+	/**
+	 * Infer range/type/units/style for known weather sensors.
+	 *
+	 * @param string $key   Sensor key.
+	 * @param string $unit  Ecowitt unit.
+	 * @param float  $value Current value.
+	 * @return array
+	 */
+	private static function inferred_profile( $key, $unit, $value ) {
+		$key_lc        = strtolower( $key );
+		$unit_lc       = strtolower( $unit );
+		$is_celsius    = false !== strpos( $unit, 'C' ) || false !== strpos( $unit, '℃' ) || false !== strpos( $unit, '°C' );
+		$is_celsius    = $is_celsius || false !== stripos( $unit, 'celsius' );
+		$is_fahrenheit = false !== strpos( $unit, 'F' ) || false !== strpos( $unit, '°F' ) || false !== strpos( $unit, 'ºF' ) || false !== strpos( $unit, '℉' );
+
+		$profile = array(
+			'type'     => 'radial',
+			'min'      => 0.0,
+			'max'      => 100.0,
+			'valueDec' => 1,
+		);
+
+		if ( self::key_contains( $key_lc, 'temperature' ) || self::key_contains( $key_lc, 'app_temp' ) || self::key_contains( $key_lc, 'feels_like' ) || self::key_contains( $key_lc, 'dew_point' ) || self::key_contains( $key_lc, 'app_tempin' ) ) {
+			if ( $is_celsius && ! $is_fahrenheit ) {
+				$profile['min'] = -10.0;
+				$profile['max'] = 45.0;
+			} else {
+				$profile['min'] = 0.0;
+				$profile['max'] = 110.0;
+			}
+			if ( self::key_contains( $key_lc, 'indoor' ) || self::key_contains( $key_lc, '_ch' ) ) {
+				$profile['min'] = $is_celsius ? 10.0 : 50.0;
+				$profile['max'] = $is_celsius ? 35.0 : 95.0;
+			}
+		}
+
+		if ( self::key_contains( $key_lc, 'humidity' ) || self::key_contains( $key_lc, 'soilmoisture' ) || self::key_contains( $key_lc, 'leaf_wetness' ) ) {
+			$profile['min']      = 0.0;
+			$profile['max']      = 100.0;
+			$profile['valueDec'] = 0;
+		}
+
+		if ( 'wind.wind_direction' === $key_lc || self::key_contains( $key_lc, 'wind_direction' ) ) {
+			$profile = array(
+				'type'       => 'radial',
+				'min'        => 0.0,
+				'max'        => 360.0,
+				'ticksAngle' => 360,
+				'startAngle' => 180,
+				'majorTicks' => array( 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N' ),
+				'minorTicks' => 22,
+				'valueDec'   => 0,
+				'highlights' => array(),
+			);
+		} elseif ( self::key_contains( $key_lc, 'wind_speed' ) || self::key_contains( $key_lc, 'wind_gust' ) ) {
+			$profile['min']        = 0.0;
+			$profile['max']        = self::wind_scale( $unit_lc );
+			$profile['valueDec']   = 1;
+			$profile['highlights'] = array(
+				array(
+					'from'  => 0,
+					'to'    => $profile['max'] * 0.5,
+					'color' => '#4caf50',
+				),
+				array(
+					'from'  => $profile['max'] * 0.5,
+					'to'    => $profile['max'] * 0.8,
+					'color' => '#ffc107',
+				),
+				array(
+					'from'  => $profile['max'] * 0.8,
+					'to'    => $profile['max'],
+					'color' => '#f44336',
+				),
+			);
+		} elseif ( self::key_contains( $key_lc, 'vpd' ) ) {
+			$profile['min']      = 0.0;
+			$profile['max']      = false !== strpos( $unit_lc, 'inhg' ) ? 1.0 : 3.0;
+			$profile['valueDec'] = 3;
+		} elseif ( 'pressure.relative' === $key_lc || 'pressure.absolute' === $key_lc || self::key_contains( $key_lc, 'pressure' ) ) {
+			if ( false !== strpos( $unit_lc, 'inhg' ) ) {
+				$profile['min'] = 28.0;
+				$profile['max'] = 32.0;
+			} elseif ( false !== strpos( $unit_lc, 'mmhg' ) ) {
+				$profile['min'] = 700.0;
+				$profile['max'] = 800.0;
+			} else {
+				$profile['min'] = 950.0;
+				$profile['max'] = 1050.0;
+			}
+			$profile['valueDec'] = 2;
+		} elseif ( 0 === strpos( $key_lc, 'rainfall' ) || 0 === strpos( $key_lc, 'rainfall_piezo' ) || self::key_contains( $key_lc, 'rain' ) ) {
+			$profile['type'] = 'linear';
+			$profile['min']  = 0.0;
+			if ( self::key_contains( $key_lc, 'rain_rate' ) ) {
+				$profile['max'] = false !== strpos( $unit_lc, 'mm' ) ? 50.0 : 2.0;
+			} else {
+				$profile['max'] = false !== strpos( $unit_lc, 'mm' ) ? 100.0 : 4.0;
+			}
+			$profile['barWidth'] = 8;
+		} elseif ( 'solar_and_uvi.uvi' === $key_lc || 'uvi' === $key_lc ) {
+			$profile['min']        = 0.0;
+			$profile['max']        = 11.0;
+			$profile['valueDec']   = 0;
+			$profile['highlights'] = array(
+				array(
+					'from'  => 0,
+					'to'    => 3,
+					'color' => '#4caf50',
+				),
+				array(
+					'from'  => 3,
+					'to'    => 6,
+					'color' => '#ffc107',
+				),
+				array(
+					'from'  => 6,
+					'to'    => 8,
+					'color' => '#f57c00',
+				),
+				array(
+					'from'  => 8,
+					'to'    => 11,
+					'color' => '#f44336',
+				),
+			);
+		} elseif ( self::key_contains( $key_lc, 'solar' ) ) {
+			$profile['type'] = 'linear';
+			$profile['min']  = 0.0;
+			$profile['max']  = 1000.0;
+		} elseif ( self::key_contains( $key_lc, 'co2' ) ) {
+			$profile['min']        = 0.0;
+			$profile['max']        = 2000.0;
+			$profile['valueDec']   = 0;
+			$profile['highlights'] = array(
+				array(
+					'from'  => 0,
+					'to'    => 800,
+					'color' => '#4caf50',
+				),
+				array(
+					'from'  => 800,
+					'to'    => 1200,
+					'color' => '#ffc107',
+				),
+				array(
+					'from'  => 1200,
+					'to'    => 2000,
+					'color' => '#f44336',
+				),
+			);
+		} elseif ( self::key_contains( $key_lc, 'pm25' ) || self::key_contains( $key_lc, 'pm1' ) ) {
+			$profile['min']      = 0.0;
+			$profile['max']      = 100.0;
+			$profile['valueDec'] = 0;
+		} elseif ( self::key_contains( $key_lc, 'pm10' ) || self::key_contains( $key_lc, 'pm4' ) ) {
+			$profile['min']      = 0.0;
+			$profile['max']      = 150.0;
+			$profile['valueDec'] = 0;
+		} elseif ( self::key_contains( $key_lc, 'lightning_distance' ) || 'lightning.distance' === $key_lc ) {
+			$profile['min'] = 0.0;
+			$profile['max'] = 50.0;
+		} elseif ( self::key_contains( $key_lc, 'lightning_count' ) || 'lightning.count' === $key_lc ) {
+			$profile['type']     = 'linear';
+			$profile['min']      = 0.0;
+			$profile['max']      = 100.0;
+			$profile['valueDec'] = 0;
+		}
+
+		// Keep generated scales sensible if current value is outside defaults;
+		// explicit shortcode min/max attributes still override this.
+		if ( is_numeric( $value ) && $value > $profile['max'] * 0.95 ) {
+			$profile['max'] = ceil( $value * 1.1 );
+		}
+		if ( is_numeric( $value ) && $value < $profile['min'] ) {
+			$profile['min'] = floor( $value );
+		}
+
+		return $profile;
+	}
+
+	/**
+	 * Scale wind gauge max based on Ecowitt unit.
+	 *
+	 * @param string $unit_lc Lowercase unit.
+	 * @return float
+	 */
+	private static function wind_scale( $unit_lc ) {
+		if ( false !== strpos( $unit_lc, 'km' ) ) {
+			return 80.0;
+		}
+		if ( false !== strpos( $unit_lc, 'm/s' ) || false !== strpos( $unit_lc, 'm/s' ) ) {
+			return 25.0;
+		}
+		if ( false !== strpos( $unit_lc, 'knot' ) || false !== strpos( $unit_lc, 'kn' ) ) {
+			return 45.0;
+		}
+		if ( false !== strpos( $unit_lc, 'fpm' ) ) {
+			return 3000.0;
+		}
+		return 50.0; // mph default.
+	}
+
+	/**
+	 * Refresh defaults by sensor group. Ecowitt itself caches API readings.
+	 *
+	 * @param string $key Sensor key.
+	 * @return int Seconds.
+	 */
+	private static function refresh_default( $key ) {
+		unset( $key );
+		return 300;
+	}
+
+	/**
+	 * Generate evenly spaced numeric ticks.
+	 *
+	 * @param float $min Min.
+	 * @param float $max Max.
+	 * @return array
+	 */
+	private static function default_ticks( $min, $max ) {
+		$ticks = array();
+		$steps = 5;
+		for ( $i = 0; $i <= $steps; $i++ ) {
+			$ticks[] = round( $min + ( ( $max - $min ) * $i / $steps ), 2 );
+		}
+		return $ticks;
+	}
+
+	/**
+	 * Sanitize highlights array.
+	 *
+	 * @param array $highlights Raw highlights.
+	 * @return array
+	 */
+	private static function sanitize_highlights( array $highlights ) {
+		$clean = array();
+		foreach ( $highlights as $highlight ) {
+			if ( ! is_array( $highlight ) || ! isset( $highlight['from'], $highlight['to'], $highlight['color'] ) ) {
+				continue;
+			}
+			if ( ! is_numeric( $highlight['from'] ) || ! is_numeric( $highlight['to'] ) ) {
+				continue;
+			}
+			$color = sanitize_text_field( (string) $highlight['color'] );
+			if ( '' === $color ) {
+				continue;
+			}
+			$clean[] = array(
+				'from'  => (float) $highlight['from'],
+				'to'    => (float) $highlight['to'],
+				'color' => $color,
+			);
+		}
+		return $clean;
+	}
+
+	/**
+	 * Filter numeric sensors.
+	 *
+	 * @param array $sensors Sensors.
+	 * @return array
+	 */
+	private static function numeric_sensors( array $sensors ) {
+		$numeric = array();
+		foreach ( $sensors as $key => $sensor ) {
+			if ( ! is_array( $sensor ) ) {
+				continue;
+			}
+			if ( ! isset( $sensor['value'] ) || ! is_scalar( $sensor['value'] ) || ! is_numeric( $sensor['value'] ) ) {
+				continue;
+			}
+			$numeric[ $key ] = $sensor;
+		}
+		return $numeric;
+	}
+
+	/**
+	 * Numeric shortcode attribute with aliases.
+	 *
+	 * @param array $atts    Attributes.
+	 * @param array $names   Accepted names.
+	 * @param float $fallback Fallback value.
+	 * @return float
+	 */
+	private static function numeric_att( array $atts, array $names, $fallback ) {
+		foreach ( $names as $name ) {
+			if ( isset( $atts[ $name ] ) && is_numeric( $atts[ $name ] ) ) {
+				return (float) $atts[ $name ];
+			}
+		}
+		return (float) $fallback;
+	}
+
+	/**
+	 * Boolean attribute parser.
+	 *
+	 * @param string|bool $value   Value.
+	 * @param bool        $fallback Fallback.
+	 * @return bool
+	 */
+	private static function attr_bool( $value, $fallback = false ) {
+		if ( is_bool( $value ) ) {
+			return $value;
+		}
+		if ( null === $value || '' === $value ) {
+			return $fallback;
+		}
+		$value = strtolower( trim( (string) $value ) );
+		if ( in_array( $value, array( 'false', '0', 'no', 'off', 'none' ), true ) ) {
+			return false;
+		}
+		if ( in_array( $value, array( 'true', '1', 'yes', 'on' ), true ) ) {
+			return true;
+		}
+		return $fallback;
+	}
+
+	/**
+	 * Case-insensitive substring check.
+	 *
+	 * @param string $haystack Haystack.
+	 * @param string $needle   Needle.
+	 * @return bool
+	 */
+	private static function key_contains( $haystack, $needle ) {
+		return false !== strpos( strtolower( (string) $haystack ), strtolower( (string) $needle ) );
+	}
+
+	/**
+	 * Add shortcode if unclaimed.
+	 *
+	 * @param string $tag Tag.
+	 * @param mixed  $callback Callback.
+	 */
+	private static function add( $tag, $callback ) {
+		if ( ! shortcode_exists( $tag ) ) {
+			add_shortcode( $tag, $callback );
+		}
+	}
+
+	/**
+	 * Enqueue Canvas Gauges + Ecowitt adapter + CSS.
+	 */
+	public static function enqueue() {
+		if ( ! function_exists( 'wp_enqueue_script' ) ) {
+			return;
+		}
+
+		$plugin_file = defined( 'ECOWITT_WEATHER_FILE' ) ? ECOWITT_WEATHER_FILE : dirname( __DIR__ ) . '/ecowitt-weather.php';
+		$plugin_url  = function_exists( 'plugins_url' ) ? plugins_url( 'assets/', $plugin_file ) : '';
+		$path        = function_exists( 'plugin_dir_path' ) ? plugin_dir_path( $plugin_file ) : dirname( __DIR__ ) . '/';
+
+		$gauge_js = $path . 'assets/js/gauge.min.js';
+		$glue_js  = $path . 'assets/js/ecowitt-gauges.js';
+		$css      = $path . 'assets/css/ecowitt-gauges.css';
+
+		if ( is_readable( $gauge_js ) ) {
+			wp_enqueue_script( 'canvas-gauges', $plugin_url . 'js/gauge.min.js', array(), self::GAUGE_LIBRARY_VERSION, true );
+		}
+		if ( is_readable( $glue_js ) ) {
+			wp_enqueue_script( 'ecowitt-weather-gauges', $plugin_url . 'js/ecowitt-gauges.js', array( 'canvas-gauges' ), ECOWITT_WEATHER_VERSION, true );
+			if ( function_exists( 'wp_localize_script' ) && function_exists( 'admin_url' ) ) {
+				wp_localize_script(
+					'ecowitt-weather-gauges',
+					'ecowittWeatherGauges',
+					array(
+						'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+					)
+				);
+			}
+		}
+		if ( is_readable( $css ) && function_exists( 'wp_enqueue_style' ) ) {
+			wp_enqueue_style( 'ecowitt-weather-gauges', $plugin_url . 'css/ecowitt-gauges.css', array(), ECOWITT_WEATHER_VERSION );
+		}
+	}
+
+	/**
+	 * AJAX: return latest numeric + all sensors for refresh. Read-only.
+	 */
+	public static function ajax_sensors() {
+		$result  = Ecowitt_Weather_API::get_realtime();
+		$sensors = ! empty( $result['success'] ) && isset( $result['sensors'] ) && is_array( $result['sensors'] ) ? $result['sensors'] : array();
+
+		if ( ! empty( $result['success'] ) ) {
+			wp_send_json_success(
+				array(
+					'sensors'    => $sensors,
+					'fetched_at' => isset( $result['fetched_at'] ) ? $result['fetched_at'] : time(),
+					'time'       => isset( $result['time'] ) ? $result['time'] : null,
+				)
+			);
+		}
+
+		$message = ! empty( $result['error'] ) ? (string) $result['error'] : __( 'Weather data is currently unavailable.', 'ecowitt-weather' );
+		wp_send_json_error( array( 'message' => $message ), 503 );
+	}
+}

@@ -1,0 +1,154 @@
+<h1>Ecowitt Gauge Test</h1>
+<p>This page tests the Ecowitt Weather Canvas Gauge shortcodes using live data. Numeric sensors are rendered individually and together. Refresh interval: 300 seconds; individual test sections include radial, linear, horizontal, explicit range/unit, title, precision, and size examples.</p>
+
+<h2>Representative gauges</h2>
+<h3>Outdoor temperature</h3>
+[ecowitt_gauge sensor="outdoor.temperature" type="radial" title="Outdoor temperature" precision="1" size="320"]
+
+<h3>Outdoor humidity</h3>
+[ecowitt_gauge sensor="outdoor.humidity" type="radial" title="Outdoor humidity" min="0" max="100" units="%" precision="0"]
+
+<h3>Indoor temperature + humidity</h3>
+[ecowitt_gauge sensor="indoor.temperature" title="Indoor temperature" precision="1"]
+[ecowitt_gauge sensor="indoor.humidity" title="Indoor humidity" min="0" max="100" units="%" precision="0"]
+
+<h3>Wind speed + gust</h3>
+[ecowitt_gauge sensor="wind.wind_speed" title="Wind speed" precision="1"]
+[ecowitt_gauge sensor="wind.wind_gust" title="Wind gust" precision="1"]
+
+<h3>Wind direction</h3>
+[ecowitt_gauge sensor="wind.wind_direction" title="Wind direction" size="360"]
+
+<h3>Pressure</h3>
+[ecowitt_gauge sensor="pressure.relative" title="Relative pressure" precision="2"]
+
+<h3>Rainfall</h3>
+[ecowitt_gauge sensor="rainfall.daily" type="linear" title="Rain today" min="0" max="4" units="in" precision="2" orientation="horizontal"]
+[ecowitt_gauge sensor="rainfall.rain_rate" type="linear" title="Rain rate" min="0" max="2" units="in/hr" precision="2" orientation="horizontal"]
+
+<h3>Solar + UVI</h3>
+[ecowitt_gauge sensor="solar_and_uvi.solar" type="linear" title="Solar irradiance" min="0" max="1000" orientation="horizontal"]
+[ecowitt_gauge sensor="solar_and_uvi.uvi" title="UV index" min="0" max="11" precision="0"]
+
+<h3>Soil moisture</h3>
+[ecowitt_gauge sensor="soil_ch1.soilmoisture" type="linear" title="Soil moisture" min="0" max="100" units="%" precision="0"]
+
+<h3>VPD</h3>
+[ecowitt_gauge sensor="outdoor.vpd" title="Vapor pressure deficit" precision="3"]
+
+<h2>All numeric sensors</h2>
+[ecowitt_all_gauges]
+
+<h2>All numeric sensors — grouped examples</h2>
+<h3>Outdoor</h3>
+[ecowitt_all_gauges group="outdoor"]
+<h3>Wind</h3>
+[ecowitt_all_gauges group="wind"]
+<h3>Rainfall</h3>
+[ecowitt_all_gauges group="rainfall"]
+
+<h2>Every returned numeric sensor — per-sensor shortcodes</h2>
+<h3>Battery Lightning Sensor</h3>
+[ecowitt_battery_lightning_sensor_gauge]
+
+<h3>Battery Sensor Array</h3>
+[ecowitt_battery_sensor_array_gauge]
+
+<h3>Battery Soilmoisture Sensor Ch1</h3>
+[ecowitt_battery_soilmoisture_sensor_ch1_gauge]
+
+<h3>Indoor App Tempin</h3>
+[ecowitt_indoor_app_tempin_gauge]
+
+<h3>Indoor Dew Point</h3>
+[ecowitt_indoor_dew_point_gauge]
+
+<h3>Indoor Feels Like</h3>
+[ecowitt_indoor_feels_like_gauge]
+
+<h3>Indoor Humidity</h3>
+[ecowitt_indoor_humidity_gauge]
+
+<h3>Indoor Temperature</h3>
+[ecowitt_indoor_temperature_gauge]
+
+<h3>Lightning Count</h3>
+[ecowitt_lightning_count_gauge]
+
+<h3>Lightning Distance</h3>
+[ecowitt_lightning_distance_gauge]
+
+<h3>Outdoor App Temp</h3>
+[ecowitt_outdoor_app_temp_gauge]
+
+<h3>Outdoor Dew Point</h3>
+[ecowitt_outdoor_dew_point_gauge]
+
+<h3>Outdoor Feels Like</h3>
+[ecowitt_outdoor_feels_like_gauge]
+
+<h3>Outdoor Humidity</h3>
+[ecowitt_outdoor_humidity_gauge]
+
+<h3>Outdoor Temperature</h3>
+[ecowitt_outdoor_temperature_gauge]
+
+<h3>Outdoor Vpd</h3>
+[ecowitt_outdoor_vpd_gauge]
+
+<h3>Pressure Absolute</h3>
+[ecowitt_pressure_absolute_gauge]
+
+<h3>Pressure Relative</h3>
+[ecowitt_pressure_relative_gauge]
+
+<h3>Rainfall 1 Hour</h3>
+[ecowitt_rainfall_1_hour_gauge]
+
+<h3>Rainfall 24 Hours</h3>
+[ecowitt_rainfall_24_hours_gauge]
+
+<h3>Rainfall Daily</h3>
+[ecowitt_rainfall_daily_gauge]
+
+<h3>Rainfall Event</h3>
+[ecowitt_rainfall_event_gauge]
+
+<h3>Rainfall Monthly</h3>
+[ecowitt_rainfall_monthly_gauge]
+
+<h3>Rainfall Rain Rate</h3>
+[ecowitt_rainfall_rain_rate_gauge]
+
+<h3>Rainfall Weekly</h3>
+[ecowitt_rainfall_weekly_gauge]
+
+<h3>Rainfall Yearly</h3>
+[ecowitt_rainfall_yearly_gauge]
+
+<h3>Soil Ch1 Ad</h3>
+[ecowitt_soil_ch1_ad_gauge]
+
+<h3>Soil Ch1 Soilmoisture</h3>
+[ecowitt_soil_ch1_soilmoisture_gauge]
+
+<h3>Solar And Uvi Solar</h3>
+[ecowitt_solar_and_uvi_solar_gauge]
+
+<h3>Solar And Uvi Uvi</h3>
+[ecowitt_solar_and_uvi_uvi_gauge]
+
+<h3>Wind 10 Minute Average Wind Direction</h3>
+[ecowitt_wind_10_minute_average_wind_direction_gauge]
+
+<h3>Wind Wind Direction</h3>
+[ecowitt_wind_wind_direction_gauge]
+
+<h3>Wind Wind Gust</h3>
+[ecowitt_wind_wind_gust_gauge]
+
+<h3>Wind Wind Speed</h3>
+[ecowitt_wind_wind_speed_gauge]
+
+<h2>Plain all-sensor readings</h2>
+[ecowitt_all_sensors]

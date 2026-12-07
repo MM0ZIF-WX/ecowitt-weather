@@ -1,0 +1,43 @@
+.ecowitt-gauge-wrapper {
+    display: inline-block;
+    max-width: 100%;
+    margin: 0.75em 0.5em;
+    vertical-align: top;
+}
+
+.ecowitt-gauge {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.ecowitt-gauge-unavailable {
+    min-height: 2em;
+}
+
+.ecowitt-all-gauges {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1em;
+    align-items: start;
+}
+
+.ecowitt-all-gauges .ecowitt-gauge-wrapper {
+    display: block;
+    margin: 0 auto;
+}
+
+.ecowitt-weather-gauge .ecowitt-gauge-reading,
+.ecowitt-gauge-reading.screen-reader-text,
+.ecowitt-gauge-reading.ecowitt-gauge-fallback {
+    border: 0;
+    clip: rect(1px, 1px, 1px, 1px);
+    clip-path: inset(50%);
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    width: 1px;
+    word-wrap: break-word;
+}
