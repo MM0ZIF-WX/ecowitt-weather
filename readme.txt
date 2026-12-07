@@ -4,7 +4,7 @@ Tags: ecowitt, weather, shortcodes, sensors, weather station
 Requires at least: 5.8
 Tested up to: 8.1
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,16 @@ Every known or discovered sensor also gets `[ecowitt_<sensor_key>_gauge]`; dots 
 
 Only numeric readings can be gauged; text/battery-state sensors are omitted from `[ecowitt_all_gauges]`.
 
+**Gauge unit system.** The admin **Gauge Unit System** switch applies to every compatible gauge; `[ecowitt_all_gauges]`, individual `[ecowitt_gauge]` / `[ecowitt_sensor_gauge]` shortcodes, generated per-sensor `_gauge` shortcodes, initial rendering, and AJAX refreshes all use it. Choose `imperial`, `metric`, or `nautical`. A shortcode can override the saved switch with `unit_system="metric"`, `unit_system="nautical"`, or `unit_system="imperial"`. Existing per-gauge `units`, `min`, `max`, `major_ticks`, `highlights`, etc. remain authoritative for that gauge; they are not silently rewritten by the global profile. Per-gauge `units` can request a supported output unit directly and converts the numeric reading when conversion is possible. Unknown/source-specific sensors and quantities with no supported conversion remain unchanged.
+
+Profiles:
+
+* **Imperial:** temperature °F; pressure inHg; wind speed in mph; rainfall in inches; rain rate in inches/hr; distance in miles; VPD inHg.
+* **Metric:** temperature °C; pressure hPa; wind speed km/h; rainfall mm; rain rate mm/h; distance km; VPD kPa.
+* **Nautical:** temperature °C; pressure hPa; wind speed knots; rainfall mm; rain rate mm/h; distance nautical miles; VPD kPa.
+
+Solar irradiance remains W/m²; UVI, humidity, wind direction, battery, CO2, PM, soil, lightning counts and other sensors without a supported conversion remain unchanged. Recognised source temperature (°C/°F/K), pressure (hPa, kPa, Pa, inHg, mmHg, etc.), speed (mph, km/h, m/s, knots, etc.), rainfall (inches/mm/cm/m where applicable), rain-rate, distance, and VPD units are converted from the unit returned by Ecowitt. This unit profile applies to **Canvas Gauges only**, not plain readings or existing per-gauge output overrides. Explicit `units`, `min`, `max`, `major_ticks`, `highlights`, and similar shortcode attributes take precedence; if supplied, they must already be in the intended output unit. Inferred ranges, ticks, highlights, value, unit, fallback and aria output are generated together for gauges without explicit overrides.
+
 Gauge attributes:
 
 * `sensor` / `key` / `field`: Ecowitt dot-separated sensor key.
@@ -143,6 +153,9 @@ Not for current real-time retrieval. They are saved for weather purposes later.
 
 == Changelog ==
 
+= 1.2.0 =
+* Adds a single **Gauge Unit System** switch: Imperial, Metric, Nautical. Converts compatible gauge values, units, inferred scales, initial output, and AJAX refreshes while leaving unsupported sensors and explicit per-gauge overrides alone.
+
 = 1.1.0 =
 Canvas Gauges v2.1.7 integration: `[ecowitt_gauge]`, per-sensor `_gauge` shortcodes, `[ecowitt_all_gauges]`, radial/linear inference, sensor-specific ranges/units/highlights, automatic assets, live read-only refresh, responsive CSS, accessible value fallbacks.
 
@@ -150,6 +163,9 @@ Canvas Gauges v2.1.7 integration: `[ecowitt_gauge]`, per-sensor `_gauge` shortco
 Initial release: Ecowitt API v3 settings, test button, per-sensor shortcodes, all-sensors shortcode, cached real-time data, latitude/longitude, MAC/IMEI, application key/API key.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Adds a global gauge unit-system switch. Existing per-gauge output and range overrides still take precedence; Imperial remains the default.
 
 = 1.1.0 =
 Adds optional canvas gauge shortcodes; existing value shortcodes are unchanged.

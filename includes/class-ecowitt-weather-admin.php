@@ -93,6 +93,17 @@ class Ecowitt_Weather_Admin {
 
 		$fields = array(
 			array(
+				'key'         => 'unit_system',
+				'label'       => __( 'Gauge Unit System', 'ecowitt-weather' ),
+				'type'        => 'select',
+				'description' => __( 'Convert every compatible gauge. Metric uses °C, hPa, km/h, mm, mm/h, km and kPa; Nautical uses °C, hPa, knots, mm, mm/h, nautical miles and kPa. Unsupported sensors and explicit per-gauge overrides are unchanged.', 'ecowitt-weather' ),
+				'options'     => array(
+					'imperial' => __( 'Imperial', 'ecowitt-weather' ),
+					'metric'   => __( 'Metric', 'ecowitt-weather' ),
+					'nautical' => __( 'Nautical', 'ecowitt-weather' ),
+				),
+			),
+			array(
 				'key'         => 'application_key',
 				'label'       => __( 'Application Key', 'ecowitt-weather' ),
 				'type'        => 'text',
@@ -180,25 +191,51 @@ class Ecowitt_Weather_Admin {
 			}
 		}
 
-		$input_html = '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $value ) . '" class="regular-text" autocomplete="off" placeholder="' . esc_attr( $placeholder ) . '" aria-describedby="' . esc_attr( $described ) . '"' . $extra_attrs . ' />';
-		echo wp_kses(
-			$input_html,
-			array(
-				'input' => array(
-					'type'             => true,
-					'id'               => true,
-					'name'             => true,
-					'value'            => true,
-					'class'            => true,
-					'autocomplete'     => true,
-					'placeholder'      => true,
-					'aria-describedby' => true,
-					'min'              => true,
-					'max'              => true,
-					'step'             => true,
-				),
-			)
-		);
+		if ( 'select' === $type ) {
+			$options_html = '';
+			$options      = isset( $args['options'] ) && is_array( $args['options'] ) ? $args['options'] : array();
+			foreach ( $options as $option_value => $option_label ) {
+				$options_html .= '<option value="' . esc_attr( (string) $option_value ) . '"' . selected( (string) $value, (string) $option_value, false ) . '>' . esc_html( (string) $option_label ) . '</option>';
+			}
+
+			$select_html = '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" class="regular-text" aria-describedby="' . esc_attr( $described ) . '">' . $options_html . '</select>';
+			echo wp_kses(
+				$select_html,
+				array(
+					'select' => array(
+						'id'               => true,
+						'name'             => true,
+						'class'            => true,
+						'aria-describedby' => true,
+					),
+					'option' => array(
+						'value'    => true,
+						'selected' => true,
+					),
+				)
+			);
+		} else {
+			$input_html = '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $value ) . '" class="regular-text" autocomplete="off" placeholder="' . esc_attr( $placeholder ) . '" aria-describedby="' . esc_attr( $described ) . '"' . $extra_attrs . ' />';
+			echo wp_kses(
+				$input_html,
+				array(
+					'input' => array(
+						'type'             => true,
+						'id'               => true,
+						'name'             => true,
+						'value'            => true,
+						'class'            => true,
+						'autocomplete'     => true,
+						'placeholder'      => true,
+						'aria-describedby' => true,
+						'min'              => true,
+						'max'              => true,
+						'step'             => true,
+					),
+				)
+			);
+		}
+
 		if ( ! empty( $args['description'] ) ) {
 			echo '<p class="description" id="' . esc_attr( $described ) . '">' . esc_html( (string) $args['description'] ) . '</p>';
 		}
@@ -233,6 +270,18 @@ class Ecowitt_Weather_Admin {
 		if ( is_array( $current ) && isset( $current['cache_duration'] ) ) {
 			$current_duration = (int) $current['cache_duration'];
 		}
+
+		$unit_choice = 'imperial';
+		if ( is_array( $current ) && isset( $current['unit_system'] ) ) {
+			$unit_choice = $current['unit_system'];
+		}
+		if ( isset( $input['unit_system'] ) ) {
+			$unit_choice = $input['unit_system'];
+		}
+		if ( is_scalar( $unit_choice ) ) {
+			$unit_choice = sanitize_text_field( function_exists( 'wp_unslash' ) ? wp_unslash( (string) $unit_choice ) : stripslashes( (string) $unit_choice ) );
+		}
+		$clean['unit_system'] = class_exists( 'Ecowitt_Weather_Units' ) ? Ecowitt_Weather_Units::normalize_system( $unit_choice ) : 'imperial';
 		$clean['cache_duration'] = isset( $input['cache_duration'] ) ? max( 0, min( 3600, absint( $input['cache_duration'] ) ) ) : max( 0, min( 3600, $current_duration ) );
 
 		// Preserve optional settings added by integrations; overwrite plugin-owned keys.

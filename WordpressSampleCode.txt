@@ -1,6 +1,10 @@
 <h1>Ecowitt Gauge Test</h1>
 <p>This page tests the Ecowitt Weather Canvas Gauge shortcodes using live data. Numeric sensors are rendered individually and together. Refresh interval: 300 seconds; individual test sections include radial, linear, horizontal, explicit range/unit, title, precision, and size examples.</p>
 
+<h2>Global Unit System test</h2>
+<p>This section has no per-gauge unit or range overrides. Change <strong>Ecowitt Weather → Gauge Unit System</strong> (<code>imperial</code>, <code>metric</code>, or <code>nautical</code>) and reload. Unsupported sensors remain unchanged.</p>
+[ecowitt_all_gauges]
+
 <h2>Representative gauges</h2>
 <h3>Outdoor temperature</h3>
 [ecowitt_gauge sensor="outdoor.temperature" type="radial" title="Outdoor temperature" precision="1" size="320"]

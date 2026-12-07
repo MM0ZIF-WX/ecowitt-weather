@@ -94,7 +94,7 @@
             ? String(instance.gauge.options.title)
             : '';
 
-        if (unit && unit !== currentUnit && instance.gauge.update) {
+        if (unit && unit !== currentUnit && !instance.config.unit_override && instance.gauge.update) {
             try {
                 instance.gauge.update({ units: unit });
             } catch (e) {
@@ -105,7 +105,7 @@
         updateFallback(canvas, value, unit || currentUnit, title);
     }
 
-    function requestSensors() {
+    function requestSensors(instance) {
         var settings = window.ecowittWeatherGauges || {};
         var ajaxUrl = settings.ajaxUrl || '';
 
@@ -113,8 +113,14 @@
             return Promise.resolve({ sensors: {} });
         }
 
+        var config = (instance && instance.config) || {};
+        var query = 'action=ecowitt_weather_sensors';
+        query += '&sensor=' + encodeURIComponent(config.sensor || '');
+        query += '&unit_system=' + encodeURIComponent(config.unit_system || '');
+        query += '&units=' + encodeURIComponent(config.requested_unit || '');
+
         var separator = ajaxUrl.indexOf('?') === -1 ? '?' : '&';
-        return window.fetch(ajaxUrl + separator + 'action=ecowitt_weather_sensors', {
+        return window.fetch(ajaxUrl + separator + query, {
             credentials: 'same-origin'
         }).then(function (response) {
             if (!response.ok) throw new Error('Sensor refresh failed.');
@@ -128,7 +134,7 @@
     }
 
     function refreshInstance(instance) {
-        requestSensors().then(function (data) {
+        requestSensors(instance).then(function (data) {
             updateGauge(instance, data.sensors || {});
         });
     }

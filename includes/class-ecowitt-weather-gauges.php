@@ -270,8 +270,32 @@ class Ecowitt_Weather_Gauges {
 		}
 
 		$atts   = is_array( $atts ) ? $atts : array();
-		$config = self::gauge_config( $key, $sensor, $atts, $tag );
-		$id     = function_exists( 'wp_unique_id' ) ? wp_unique_id( 'ecowitt-gauge-' ) : uniqid( 'ecowitt-gauge-' );
+		$system = Ecowitt_Weather_Units::current_system();
+		if ( ! empty( $atts['unit_system'] ) ) {
+			$system = Ecowitt_Weather_Units::normalize_system( $atts['unit_system'] );
+		}
+
+		$requested_unit = '';
+		$not_unit_words = array( 'false', '0', 'no', 'off', 'hide', 'true', '1', 'yes', 'on', 'show', 'visible' );
+
+		// Convert numeric value + unit together; inferred ranges follow the
+		// converted unit. Explicit per-gauge output and range attributes remain
+		// authoritative when supplied; otherwise the unit profile controls inference.
+		if ( ! empty( $atts['units'] ) ) {
+			$requested_unit = trim( (string) $atts['units'] );
+			$sensor         = Ecowitt_Weather_Units::convert_sensor_to_unit( $key, $sensor, $requested_unit );
+		} elseif ( ! empty( $atts['unit'] ) && ! in_array( strtolower( trim( (string) $atts['unit'] ) ), $not_unit_words, true ) ) {
+			$requested_unit = trim( (string) $atts['unit'] );
+			$sensor         = Ecowitt_Weather_Units::convert_sensor_to_unit( $key, $sensor, $requested_unit );
+		} else {
+			$sensor = Ecowitt_Weather_Units::convert_sensor( $key, $sensor, $system );
+		}
+
+		$config                   = self::gauge_config( $key, $sensor, $atts, $tag );
+		$config['unit_system']    = $system;
+		$config['requested_unit'] = $requested_unit;
+		$config['unit_override']  = '' !== $requested_unit;
+		$id                       = function_exists( 'wp_unique_id' ) ? wp_unique_id( 'ecowitt-gauge-' ) : uniqid( 'ecowitt-gauge-' );
 
 		$classes = array( 'ecowitt-gauge', 'ecowitt-weather-gauge', 'ecowitt-gauge-' . $config['type'] );
 		if ( ! empty( $atts['class'] ) ) {
@@ -287,8 +311,7 @@ class Ecowitt_Weather_Gauges {
 		}
 
 		$value       = (float) $sensor['value'];
-		$unit        = isset( $sensor['unit'] ) && is_scalar( $sensor['unit'] ) ? (string) $sensor['unit'] : '';
-		$unit        = ! empty( $config['options']['units'] ) ? (string) $config['options']['units'] : $unit;
+		$unit        = ! empty( $config['options']['units'] ) ? (string) $config['options']['units'] : ( isset( $sensor['unit'] ) && is_scalar( $sensor['unit'] ) ? (string) $sensor['unit'] : '' );
 		$sensor_name = Ecowitt_Weather_Renderer::humanize_sensor_key( $key );
 		$aria_label  = trim( $config['options']['title'] . ' ' . $value . ' ' . $unit );
 		$formatted   = trim( (string) $value . ' ' . $unit );
@@ -317,11 +340,12 @@ class Ecowitt_Weather_Gauges {
 		$value = isset( $sensor['value'] ) && is_numeric( $sensor['value'] ) ? (float) $sensor['value'] : 0.0;
 		$title = ! empty( $atts['title'] ) ? (string) $atts['title'] : ( ! empty( $atts['label'] ) && ! in_array( strtolower( (string) $atts['label'] ), array( 'false', '0', 'no', 'off' ), true ) ? (string) $atts['label'] : Ecowitt_Weather_Renderer::humanize_sensor_key( $key ) );
 
+		$not_unit_words = array( 'false', '0', 'no', 'off', 'hide', 'true', '1', 'yes', 'on', 'show', 'visible' );
 		$units_override = '';
 		if ( ! empty( $atts['units'] ) ) {
-			$units_override = (string) $atts['units'];
-		} elseif ( ! empty( $atts['unit'] ) && ! in_array( strtolower( (string) $atts['unit'] ), array( 'false', '0', 'no', 'off', 'hide' ), true ) ) {
-			$units_override = (string) $atts['unit'];
+			$units_override = trim( (string) $atts['units'] );
+		} elseif ( ! empty( $atts['unit'] ) && ! in_array( strtolower( trim( (string) $atts['unit'] ) ), $not_unit_words, true ) ) {
+			$units_override = trim( (string) $atts['unit'] );
 		}
 		$units = '' !== $units_override ? $units_override : $unit;
 
@@ -832,9 +856,41 @@ class Ecowitt_Weather_Gauges {
 		$sensors = ! empty( $result['success'] ) && isset( $result['sensors'] ) && is_array( $result['sensors'] ) ? $result['sensors'] : array();
 
 		if ( ! empty( $result['success'] ) ) {
+			$unit_system = Ecowitt_Weather_Units::current_system();
+			if ( isset( $_GET['unit_system'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display preference; value is normalised.
+				$raw_system  = function_exists( 'wp_unslash' ) ? wp_unslash( $_GET['unit_system'] ) : $_GET['unit_system'];
+				$unit_system = Ecowitt_Weather_Units::normalize_system( sanitize_text_field( (string) $raw_system ) );
+			}
+
+			$target_key     = '';
+			$requested_unit = '';
+			if ( isset( $_GET['sensor'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only sensor selector.
+				$raw_key   = function_exists( 'wp_unslash' ) ? wp_unslash( $_GET['sensor'] ) : $_GET['sensor'];
+				$target_key = sanitize_text_field( (string) $raw_key );
+			}
+			if ( isset( $_GET['units'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only unit override; checked by conversion.
+				$raw_unit       = function_exists( 'wp_unslash' ) ? wp_unslash( $_GET['units'] ) : $_GET['units'];
+				$requested_unit = trim( sanitize_text_field( (string) $raw_unit ) );
+			}
+
+			$converted_sensors = array();
+			foreach ( $sensors as $sensor_key => $sensor ) {
+				$sensor_key = (string) $sensor_key;
+				if ( ! is_array( $sensor ) ) {
+					$converted_sensors[ $sensor_key ] = $sensor;
+					continue;
+				}
+
+				if ( '' !== $target_key && $target_key === $sensor_key && '' !== $requested_unit ) {
+					$converted_sensors[ $sensor_key ] = Ecowitt_Weather_Units::convert_sensor_to_unit( $sensor_key, $sensor, $requested_unit );
+				} else {
+					$converted_sensors[ $sensor_key ] = Ecowitt_Weather_Units::convert_sensor( $sensor_key, $sensor, $unit_system );
+				}
+			}
+
 			wp_send_json_success(
 				array(
-					'sensors'    => $sensors,
+					'sensors'    => $converted_sensors,
 					'fetched_at' => isset( $result['fetched_at'] ) ? $result['fetched_at'] : time(),
 					'time'       => isset( $result['time'] ) ? $result['time'] : null,
 				)
