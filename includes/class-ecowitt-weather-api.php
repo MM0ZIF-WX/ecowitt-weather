@@ -73,6 +73,7 @@ class Ecowitt_Weather_API {
 			'latitude'        => '',
 			'longitude'       => '',
 			'unit_system'     => 'imperial',
+			'stale_after'     => 300,
 			'cache_duration'  => 300,
 		);
 	}

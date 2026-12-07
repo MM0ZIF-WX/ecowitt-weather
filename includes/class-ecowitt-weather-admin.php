@@ -96,12 +96,20 @@ class Ecowitt_Weather_Admin {
 				'key'         => 'unit_system',
 				'label'       => __( 'Gauge Unit System', 'ecowitt-weather' ),
 				'type'        => 'select',
-				'description' => __( 'Convert every compatible gauge. Metric uses °C, hPa, km/h, mm, mm/h, km and kPa; Nautical uses °C, hPa, knots, mm, mm/h, nautical miles and kPa. Unsupported sensors and explicit per-gauge overrides are unchanged.', 'ecowitt-weather' ),
+				'description' => __( 'Convert every compatible gauge and readings table. Metric uses °C, hPa, km/h, mm, mm/h, km and kPa; Nautical uses °C, hPa, knots, mm, mm/h, nautical miles and kPa. Unsupported sensors and explicit per-gauge overrides are unchanged.', 'ecowitt-weather' ),
 				'options'     => array(
 					'imperial' => __( 'Imperial', 'ecowitt-weather' ),
 					'metric'   => __( 'Metric', 'ecowitt-weather' ),
 					'nautical' => __( 'Nautical', 'ecowitt-weather' ),
 				),
+			),
+			array(
+				'key'         => 'stale_after',
+				'label'       => __( 'Stale Data Threshold', 'ecowitt-weather' ),
+				'type'        => 'number',
+				'min'         => '0',
+				'step'        => '1',
+				'description' => __( 'Seconds since the sensor’s own last-updated timestamp before a gauge is marked Stale. Default: 300. Enter 0 to disable stale checks. Per-gauge stale_after overrides this value.', 'ecowitt-weather' ),
 			),
 			array(
 				'key'         => 'application_key',
@@ -270,6 +278,12 @@ class Ecowitt_Weather_Admin {
 		if ( is_array( $current ) && isset( $current['cache_duration'] ) ) {
 			$current_duration = (int) $current['cache_duration'];
 		}
+
+		$current_stale_after = 300;
+		if ( is_array( $current ) && isset( $current['stale_after'] ) && is_numeric( $current['stale_after'] ) ) {
+			$current_stale_after = max( 0, (int) $current['stale_after'] );
+		}
+		$clean['stale_after'] = isset( $input['stale_after'] ) && is_numeric( $input['stale_after'] ) ? max( 0, (int) $input['stale_after'] ) : $current_stale_after;
 
 		$unit_choice = 'imperial';
 		if ( is_array( $current ) && isset( $current['unit_system'] ) ) {

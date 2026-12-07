@@ -27,8 +27,8 @@
 [ecowitt_gauge sensor="pressure.relative" title="Relative pressure" precision="2"]
 
 <h3>Rainfall</h3>
-[ecowitt_gauge sensor="rainfall.daily" type="linear" title="Rain today" min="0" max="4" units="in" precision="2" orientation="horizontal"]
-[ecowitt_gauge sensor="rainfall.rain_rate" type="linear" title="Rain rate" min="0" max="2" units="in/hr" precision="2" orientation="horizontal"]
+[ecowitt_gauge sensor="rainfall.daily" type="linear" title="Rain today" precision="2" orientation="horizontal"]
+[ecowitt_gauge sensor="rainfall.rain_rate" type="linear" title="Rain rate" precision="2" orientation="horizontal"]
 
 <h3>Solar + UVI</h3>
 [ecowitt_gauge sensor="solar_and_uvi.solar" type="linear" title="Solar irradiance" min="0" max="1000" orientation="horizontal"]

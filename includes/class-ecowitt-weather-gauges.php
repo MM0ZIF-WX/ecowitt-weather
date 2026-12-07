@@ -305,25 +305,169 @@ class Ecowitt_Weather_Gauges {
 
 		self::enqueue();
 
+		$value       = (float) $sensor['value'];
+		$unit        = ! empty( $config['options']['units'] ) ? (string) $config['options']['units'] : ( isset( $sensor['unit'] ) && is_scalar( $sensor['unit'] ) ? (string) $sensor['unit'] : '' );
+		$sensor_name = Ecowitt_Weather_Renderer::humanize_sensor_key( $key );
+		$value_dec   = isset( $config['options']['valueDec'] ) && is_numeric( $config['options']['valueDec'] ) ? max( 0, min( 10, (int) $config['options']['valueDec'] ) ) : 1;
+		$formatted   = trim( number_format( $value, $value_dec, '.', '' ) . ' ' . $unit );
+
+		$last_updated    = self::sensor_timestamp( $sensor );
+		$stale_after     = self::stale_after( $atts );
+		$freshness_state = self::freshness_state( $last_updated, $stale_after );
+		$freshness       = self::freshness_message( $freshness_state, $last_updated );
+		$aria_label      = trim( $config['options']['title'] . ' ' . $formatted . ' ' . $freshness );
+
+		$wrapper_classes = array( 'ecowitt-gauge-wrapper' );
+		if ( 'stale' === $freshness_state ) {
+			$wrapper_classes[] = 'ecowitt-gauge-stale';
+		} elseif ( 'unknown' === $freshness_state ) {
+			$wrapper_classes[] = 'ecowitt-gauge-age-unknown';
+		} elseif ( 'disabled' === $freshness_state ) {
+			$wrapper_classes[] = 'ecowitt-gauge-freshness-disabled';
+		}
+
+		$config['stale_after'] = $stale_after;
+		// Re-encode after adding freshness metadata; keep Canvas Gauges output stable.
 		$json_config = wp_json_encode( $config );
 		if ( false === $json_config ) {
 			return Ecowitt_Weather_Renderer::render_error( __( 'Unable to encode gauge configuration.', 'ecowitt-weather' ), $tag );
 		}
 
-		$value       = (float) $sensor['value'];
-		$unit        = ! empty( $config['options']['units'] ) ? (string) $config['options']['units'] : ( isset( $sensor['unit'] ) && is_scalar( $sensor['unit'] ) ? (string) $sensor['unit'] : '' );
-		$sensor_name = Ecowitt_Weather_Renderer::humanize_sensor_key( $key );
-		$aria_label  = trim( $config['options']['title'] . ' ' . $value . ' ' . $unit );
-		$formatted   = trim( (string) $value . ' ' . $unit );
+		$canvas_content = 'stale' === $freshness_state ? $formatted . ' ' . __( 'Stale', 'ecowitt-weather' ) : $formatted;
+		$freshness_class = 'ecowitt-gauge-freshness';
+		if ( 'stale' === $freshness_state ) {
+			$freshness_class .= ' ecowitt-gauge-stale-badge';
+		} elseif ( 'unknown' === $freshness_state ) {
+			$freshness_class .= ' ecowitt-gauge-age-unknown';
+		}
 
-		$html  = '<div class="ecowitt-gauge-wrapper" data-ecowitt-sensor="' . esc_attr( $key ) . '">';
+		$html  = '<div class="' . esc_attr( implode( ' ', array_map( 'sanitize_html_class', $wrapper_classes ) ) ) . '" data-ecowitt-sensor="' . esc_attr( $key ) . '" data-ecowitt-stale="' . esc_attr( 'stale' === $freshness_state ? 'true' : 'false' ) . '" data-ecowitt-stale-state="' . esc_attr( $freshness_state ) . '" data-ecowitt-last-updated="' . esc_attr( null === $last_updated ? '' : (string) $last_updated ) . '">';
 		$html .= '<canvas id="' . esc_attr( $id ) . '" class="' . esc_attr( $class_attr ) . '" width="' . esc_attr( (string) $config['options']['width'] ) . '" height="' . esc_attr( (string) $config['options']['height'] ) . '" data-ecowitt-gauge="' . esc_attr( (string) $json_config ) . '" role="img" aria-label="' . esc_attr( $aria_label ) . '">';
-		$html .= esc_html( $formatted );
+		$html .= esc_html( $canvas_content );
 		$html .= '</canvas>';
-		$html .= '<span class="ecowitt-gauge-reading screen-reader-text ecowitt-gauge-fallback" data-ecowitt-value="' . esc_attr( (string) $value ) . '">' . esc_html( $sensor_name . ': ' . $formatted ) . '</span>';
+		$html .= '<span class="' . esc_attr( $freshness_class ) . '" data-ecowitt-freshness>' . esc_html( $freshness ) . '</span>';
+		$html .= '<span class="ecowitt-gauge-reading screen-reader-text ecowitt-gauge-fallback" data-ecowitt-value="' . esc_attr( (string) $value ) . '">' . esc_html( $sensor_name . ': ' . $formatted . ' ' . $freshness ) . '</span>';
 		$html .= '</div>';
 
 		return $html;
+	}
+
+	/**
+	 * Sensor timestamp as Unix epoch seconds, or null when unavailable.
+	 *
+	 * @param array $sensor Sensor record.
+	 * @return int|null
+	 */
+	private static function sensor_timestamp( array $sensor ) {
+		if ( ! isset( $sensor['time'] ) || ! is_scalar( $sensor['time'] ) ) {
+			return null;
+		}
+
+		$value = trim( (string) $sensor['time'] );
+		if ( '' === $value || '-' === $value ) {
+			return null;
+		}
+
+		if ( is_numeric( $value ) ) {
+			$timestamp = (float) $value;
+			if ( ! self::is_finite_number( $timestamp ) || $timestamp <= 0 ) {
+				return null;
+			}
+			// Ecowitt real-time uses epoch seconds. Accept epoch milliseconds defensively.
+			if ( $timestamp > 9999999999 ) {
+				$timestamp = $timestamp / 1000.0;
+			}
+			return (int) $timestamp;
+		}
+
+		$parsed = strtotime( $value );
+		if ( false === $parsed || $parsed <= 0 ) {
+			return null;
+		}
+		return (int) $parsed;
+	}
+
+	/**
+	 * Seconds after which readings are stale; zero disables checking.
+	 *
+	 * @param array $atts Shortcode attributes.
+	 * @return int
+	 */
+	private static function stale_after( array $atts ) {
+		$fallback = 300;
+		if ( function_exists( 'get_option' ) && class_exists( 'Ecowitt_Weather_Plugin' ) ) {
+			$saved = get_option( Ecowitt_Weather_Plugin::OPTION_NAME, array() );
+			if ( is_array( $saved ) && isset( $saved['stale_after'] ) && is_numeric( $saved['stale_after'] ) ) {
+				$fallback = (int) $saved['stale_after'];
+			}
+		}
+
+		if ( function_exists( 'apply_filters' ) ) {
+			$fallback = (int) apply_filters( 'ecowitt_weather_stale_after', $fallback );
+		}
+
+		$value = self::numeric_att( $atts, array( 'stale_after', 'stale_after_seconds', 'max_age' ), $fallback );
+		return max( 0, (int) $value );
+	}
+
+	/**
+	 * Freshness state: fresh, stale, unknown, disabled.
+	 *
+	 * @param int|null $last_updated Unix timestamp.
+	 * @param int      $stale_after  Stale threshold in seconds; zero disables.
+	 * @return string
+	 */
+	private static function freshness_state( $last_updated, $stale_after ) {
+		if ( 0 === $stale_after ) {
+			return 'disabled';
+		}
+		if ( null === $last_updated ) {
+			return 'unknown';
+		}
+		if ( ( time() - (int) $last_updated ) > (int) $stale_after ) {
+			return 'stale';
+		}
+		return 'fresh';
+	}
+
+	/**
+	 * Human-readable freshness and last-updated message.
+	 *
+	 * @param string   $state        Freshness state.
+	 * @param int|null $last_updated Unix timestamp.
+	 * @return string
+	 */
+	private static function freshness_message( $state, $last_updated ) {
+		if ( null === $last_updated ) {
+			$updated = __( 'unknown', 'ecowitt-weather' );
+		} elseif ( class_exists( 'Ecowitt_Weather_Renderer' ) && method_exists( 'Ecowitt_Weather_Renderer', 'format_time' ) ) {
+			$updated = Ecowitt_Weather_Renderer::format_time( (int) $last_updated );
+		} else {
+			$updated = gmdate( 'Y-m-d H:i:s', (int) $last_updated );
+		}
+
+		if ( 'stale' === $state ) {
+			/* translators: %s: last updated timestamp. */
+			return sprintf( __( 'Stale · Last updated %s', 'ecowitt-weather' ), $updated );
+		}
+		if ( 'unknown' === $state ) {
+			return __( 'Last updated unknown', 'ecowitt-weather' );
+		}
+		/* translators: %s: last updated timestamp. */
+		return sprintf( __( 'Last updated %s', 'ecowitt-weather' ), $updated );
+	}
+
+	/**
+	 * Finite-number check.
+	 *
+	 * @param float $value Number.
+	 * @return bool
+	 */
+	private static function is_finite_number( $value ) {
+		if ( function_exists( 'is_finite' ) ) {
+			return is_finite( (float) $value );
+		}
+		return is_numeric( $value ) && abs( (float) $value ) !== INF;
 	}
 
 	/**

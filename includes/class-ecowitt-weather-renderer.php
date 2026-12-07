@@ -25,8 +25,9 @@ class Ecowitt_Weather_Renderer {
 			'label'     => '',
 			'unit'      => 'true',
 			'time'      => 'false',
-			'precision' => '',
-			'class'     => '',
+			'precision'   => '',
+			'class'       => '',
+			'unit_system' => '',
 		);
 	}
 
@@ -42,8 +43,9 @@ class Ecowitt_Weather_Renderer {
 			'label'     => 'true',
 			'unit'      => 'true',
 			'time'      => 'true',
-			'precision' => '',
-			'class'     => '',
+			'precision'   => '',
+			'class'       => '',
+			'unit_system' => '',
 		);
 	}
 
@@ -77,7 +79,12 @@ class Ecowitt_Weather_Renderer {
 			return self::render_error( sprintf( __( 'Sensor not found: %s', 'ecowitt-weather' ), $key ), $tag );
 		}
 
-		return self::single_sensor_html( $key, $sensors[ $key ], $atts, $tag );
+		$sensor = is_array( $sensors[ $key ] ) ? $sensors[ $key ] : array();
+		if ( class_exists( 'Ecowitt_Weather_Units' ) ) {
+			$sensor = Ecowitt_Weather_Units::convert_sensor( $key, $sensor, self::unit_system( $atts ) );
+		}
+
+		return self::single_sensor_html( $key, $sensor, $atts, $tag );
 	}
 
 	/**
@@ -120,6 +127,16 @@ class Ecowitt_Weather_Renderer {
 				},
 				ARRAY_FILTER_USE_BOTH
 			);
+		}
+
+		if ( class_exists( 'Ecowitt_Weather_Units' ) ) {
+			$unit_system = self::unit_system( $atts );
+			foreach ( $sensors as $sensor_key => $sensor ) {
+				if ( ! is_array( $sensor ) ) {
+					continue;
+				}
+				$sensors[ $sensor_key ] = Ecowitt_Weather_Units::convert_sensor( (string) $sensor_key, $sensor, $unit_system );
+			}
 		}
 
 		ksort( $sensors );
@@ -224,6 +241,24 @@ class Ecowitt_Weather_Renderer {
 		$html .= '</span>';
 
 		return $html;
+	}
+
+	/**
+	 * Resolve saved or per-shortcode unit system.
+	 *
+	 * @param array $atts Shortcode attributes.
+	 * @return string
+	 */
+	private static function unit_system( array $atts = array() ) {
+		if ( ! class_exists( 'Ecowitt_Weather_Units' ) ) {
+			return 'imperial';
+		}
+
+		$system = Ecowitt_Weather_Units::current_system();
+		if ( ! empty( $atts['unit_system'] ) ) {
+			$system = Ecowitt_Weather_Units::normalize_system( $atts['unit_system'] );
+		}
+		return $system;
 	}
 
 	/**

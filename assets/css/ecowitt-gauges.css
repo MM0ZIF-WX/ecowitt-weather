@@ -15,6 +15,32 @@
     min-height: 2em;
 }
 
+/* Last known readings remain visible, but stale data is unmistakable. */
+.ecowitt-gauge-stale .ecowitt-gauge {
+    opacity: 0.45;
+    filter: grayscale(35%);
+}
+
+.ecowitt-gauge-stale .ecowitt-gauge-freshness,
+.ecowitt-gauge-age-unknown .ecowitt-gauge-freshness {
+    color: #8a4b00;
+    font-weight: 600;
+}
+
+.ecowitt-gauge-stale-badge {
+    color: #8a4b00;
+}
+
+.ecowitt-gauge-freshness {
+    display: block;
+    max-width: 100%;
+    margin: 0.3em 0 0;
+    color: #555;
+    font-size: 0.78em;
+    line-height: 1.35;
+    text-align: center;
+}
+
 .ecowitt-all-gauges {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

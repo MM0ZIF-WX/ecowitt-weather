@@ -29,8 +29,8 @@ Ecowitt Weather connects WordPress to the [Ecowitt.net](https://www.ecowitt.net)
 
 Shortcode attributes:
 
-* Single sensor: `label`, `unit`, `time`, `precision`, `class`. `unit` accepts `true`/`false`. `label` accepts `true`, `false`, or custom label text. `precision` rounds numeric output.
-* All sensors: `group`, `search`, `label`, `unit`, `time`, `precision`, `class`. `group="outdoor"`, `group="wind"`, etc.
+* Single sensor: `label`, `unit`, `time`, `precision`, `class`, `unit_system`. `unit` accepts `true`/`false`. `label` accepts `true`, `false`, or custom label text. `precision` rounds numeric output. `unit_system` accepts `imperial`, `metric`, or `nautical`.
+* All sensors: `group`, `search`, `label`, `unit`, `time`, `precision`, `class`, `unit_system`. `group="outdoor"`, `group="wind"`, etc. `unit_system` accepts `imperial`, `metric`, or `nautical`.
 
 Examples:
 
@@ -75,7 +75,7 @@ Every known or discovered sensor also gets `[ecowitt_<sensor_key>_gauge]`; dots 
 
 Only numeric readings can be gauged; text/battery-state sensors are omitted from `[ecowitt_all_gauges]`.
 
-**Gauge unit system.** The admin **Gauge Unit System** switch applies to every compatible gauge; `[ecowitt_all_gauges]`, individual `[ecowitt_gauge]` / `[ecowitt_sensor_gauge]` shortcodes, generated per-sensor `_gauge` shortcodes, initial rendering, and AJAX refreshes all use it. Choose `imperial`, `metric`, or `nautical`. A shortcode can override the saved switch with `unit_system="metric"`, `unit_system="nautical"`, or `unit_system="imperial"`. Existing per-gauge `units`, `min`, `max`, `major_ticks`, `highlights`, etc. remain authoritative for that gauge; they are not silently rewritten by the global profile. Per-gauge `units` can request a supported output unit directly and converts the numeric reading when conversion is possible. Unknown/source-specific sensors and quantities with no supported conversion remain unchanged.
+**Gauge + readings unit system.** The admin **Gauge Unit System** switch applies to every compatible gauge and readings table; `[ecowitt_all_gauges]`, `[ecowitt_all_sensors]`, `[ecowitt_all]`, individual `[ecowitt_gauge]` / `[ecowitt_sensor_gauge]`, `[ecowitt_sensor]`, `[ecowitt]`, generated per-sensor `_gauge`, and generated plain per-sensor shortcodes, initial rendering, and AJAX gauge refreshes all use it. Choose `imperial`, `metric`, or `nautical`. A shortcode can override the saved switch with `unit_system="metric"`, `unit_system="nautical"`, or `unit_system="imperial"`. Existing per-gauge `units`, `min`, `max`, `major_ticks`, `highlights`, etc. remain authoritative for that gauge; they are not silently rewritten by the global profile. Per-gauge `units` can request a supported output unit directly and converts the numeric reading when conversion is possible. Unknown/source-specific sensors and quantities with no supported conversion remain unchanged.
 
 Profiles:
 
@@ -83,12 +83,12 @@ Profiles:
 * **Metric:** temperature °C; pressure hPa; wind speed km/h; rainfall mm; rain rate mm/h; distance km; VPD kPa.
 * **Nautical:** temperature °C; pressure hPa; wind speed knots; rainfall mm; rain rate mm/h; distance nautical miles; VPD kPa.
 
-Solar irradiance remains W/m²; UVI, humidity, wind direction, battery, CO2, PM, soil, lightning counts and other sensors without a supported conversion remain unchanged. Recognised source temperature (°C/°F/K), pressure (hPa, kPa, Pa, inHg, mmHg, etc.), speed (mph, km/h, m/s, knots, etc.), rainfall (inches/mm/cm/m where applicable), rain-rate, distance, and VPD units are converted from the unit returned by Ecowitt. This unit profile applies to **Canvas Gauges only**, not plain readings or existing per-gauge output overrides. Explicit `units`, `min`, `max`, `major_ticks`, `highlights`, and similar shortcode attributes take precedence; if supplied, they must already be in the intended output unit. Inferred ranges, ticks, highlights, value, unit, fallback and aria output are generated together for gauges without explicit overrides.
+Solar irradiance remains W/m²; UVI, humidity, wind direction, battery, CO2, PM, soil, lightning counts and other sensors without a supported conversion remain unchanged. Recognised source temperature (°C/°F/K), pressure (hPa, kPa, Pa, inHg, mmHg, etc.), speed (mph, km/h, m/s, knots, etc.), rainfall (inches/mm/cm/m where applicable), rain-rate, distance, and VPD units are converted from the unit returned by Ecowitt. This unit profile applies to **Canvas Gauges and readings tables**, while honouring existing per-gauge output overrides. Explicit `units`, `min`, `max`, `major_ticks`, `highlights`, and similar shortcode attributes take precedence; if supplied, they must already be in the intended output unit. Inferred ranges, ticks, highlights, value, unit, fallback and aria output are generated together for gauges without explicit overrides.
 
 Gauge attributes:
 
 * `sensor` / `key` / `field`: Ecowitt dot-separated sensor key.
-* `type="radial"` or `type="linear"`; `auto` infers a sensible type.
+* `stale_after`: seconds since the **sensor’s own** last-updated timestamp before showing **Stale**, with a visible last-updated timestamp and dimmed `ecowitt-gauge-stale` state. Default: saved **Stale Data Threshold**, normally `300`. `stale_after="600"` overrides per dial; `stale_after="0"` disables checking for that dial. Sensors without a valid timestamp show **Last updated unknown**. Missing/unusable readings on refresh retain the last known value while freshness is re-evaluated. Fresh, stale, unknown-age, and disabled states are exposed through `data-ecowitt-stale-state`, `data-ecowitt-stale`, `data-ecowitt-last-updated`, and accessible text. Hiding stale readings is not required; their value remains visible. `type="radial"` or `type="linear"`; `auto` infers a sensible type.
 * `title` or `label`; `units`; explicit `min`, `max`; `value` is read from Ecowitt.
 * `precision`; numeric display precision passed to Canvas Gauges.
 * `width`, `height`, `size`; `orientation="horizontal"` for horizontal linear gauges.
@@ -155,6 +155,9 @@ Not for current real-time retrieval. They are saved for weather purposes later.
 
 = 1.2.0 =
 * Adds a single **Gauge Unit System** switch: Imperial, Metric, Nautical. Converts compatible gauge values, units, inferred scales, initial output, and AJAX refreshes while leaving unsupported sensors and explicit per-gauge overrides alone.
+* Extends `unit_system` conversion and per-shortcode overrides to plain readings tables and readings shortcodes, with saved-profile defaults.
+* Rounds canvas text, caption/fallback, accessible, and aria readings to match each gauge’s `valueDec` / `precision`; temperature defaults to one decimal and pressure to two.
+* Adds per-dial and global stale-data detection: last-updated timestamps, configurable `stale_after`, Stale / Age unknown states, dimmed styling, accessible text, and AJAX re-evaluation.
 
 = 1.1.0 =
 Canvas Gauges v2.1.7 integration: `[ecowitt_gauge]`, per-sensor `_gauge` shortcodes, `[ecowitt_all_gauges]`, radial/linear inference, sensor-specific ranges/units/highlights, automatic assets, live read-only refresh, responsive CSS, accessible value fallbacks.
