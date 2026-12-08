@@ -10,6 +10,7 @@
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       ecowitt-weather
+ * Update URI:        https://github.com/MM0ZIF-WX/ecowitt-weather
  *
  * @package EcowittWeather
  */
@@ -33,12 +34,14 @@ require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-alerts.php';
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-extras.php';
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-badge.php';
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-plugin.php';
+require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-updater.php';
 
 /**
  * Boot the plugin.
  */
 function ecowitt_weather_boot() {
 	Ecowitt_Weather_Plugin::init();
+	Ecowitt_Weather_Updater::init();
 }
 add_action( 'plugins_loaded', 'ecowitt_weather_boot' );
 

@@ -301,6 +301,21 @@ The test button requests `https://api.ecowitt.net/api/v3/device/real_time` with 
 * Optional unit ids can be injected with the `ecowitt_weather_real_time_query` filter (`temp_unitid`, `pressure_unitid`, `wind_speed_unitid`, `rainfall_unitid`, `solar_irradiance_unitid`, `capacity_unitid`).
 * Ecowitt also offers `device/list`, `device/callbacks`, `device/info`, and `device/history`; this plugin's shortcodes use `device/real_time`. `Ecowitt_Weather_API::get_device_list()`, `Ecowitt_Weather_API::get_available_callbacks()`, `Ecowitt_Weather_API::get_location()` are available for later weather features.
 
+== Updates ==
+
+=== GitHub updates + automatic updates ===
+
+* This plugin checks **GitHub** for newer versions: `MM0ZIF-WX/ecowitt-weather`, branch `main`. Override with `ecowitt_weather_update_repo`, `ecowitt_weather_update_branch`, `ecowitt_weather_update_metadata`, `ecowitt_weather_update_package`, `ecowitt_weather_update_cache_ttl`.
+* It checks, in priority order, the latest **GitHub Release** and `ecowitt-weather.php` on `main`, choosing the higher `Version`. If GitHub Releases aren’t used, bump `Version` + readme `Stable tag`, then commit/push to `main`; a matching tag/release is not invented.
+* WordPress reads `Update URI`, checks periodically, and can show **Update available** in **WordPress Admin → Plugins**. Use **Dashboard → Updates** or **Check Again**, `wp-cron`, or `wp plugin update ecowitt-weather`. WordPress’ **Force check** clears the short cache; `?force-check=1` on WordPress updates requests fresh metadata. Results are cached for 12 hours; empty/error results for 15 minutes.
+* WordPress 5.8+ per-plugin **Enable auto-updates** can be selected in **Plugins**. This updater preserves core’s choice. It can also be enabled in `wp-config.php` with `define( 'ECOWITT_WEATHER_AUTO_UPDATE', true );`, by setting `ecowitt_weather_auto_update`, or with `add_filter( 'ecowitt_weather_auto_update', '__return_true' );`. `add_filter( 'ecowitt_weather_auto_update', '__return_false' );` can force-disable. Auto-updates still depend on WordPress automatic-update configuration, filesystem permissions, WP-Cron, and GitHub package availability.
+* Core `Requires at least`, `Requires PHP`, version, package, slug, homepage, changelog details, and tested metadata are supplied. No update is offered when GitHub can’t be reached, versions are invalid, versions are equal/lower, packages aren’t ready, or GitHub access is blocked. Unknown versions aren’t guessed. No WordPress.org listing is required.
+* Release packaging: GitHub source archives can install when WordPress can rename their single root directory. Recommended GitHub Release asset `ecowitt-weather.zip`, containing top-level `ecowitt-weather/`, includes only plugin runtime files + `readme.txt` + license + assets + includes; don’t include `uPlot-master`, downloaded archives, `.git`, or accidental ZIPs. Bump **plugin header `Version` + readme `Stable tag` + changelog**, test PHP 7.4 + JavaScript, rebuild, then tag/release `vX.Y.Z`. A release asset named `ecowitt-weather.zip` or another ZIP attached to the Release is preferred.
+* Private GitHub repositories may need `ECOWITT_WEATHER_GITHUB_TOKEN`, an `ECOWITT_WEATHER_GITHUB_TOKEN` environment variable, or `ecowitt_weather_github_token`. Package downloads may additionally need a WordPress `http_request_args` GitHub authorization filter; no token is stored in WordPress options or printed.
+* **Back up** plugin + settings before updating. Existing Ecowitt settings, API keys, scheduled alerts, saved readings, uPlot assets, and shortcodes are not reset; normal WordPress plugin replacement keeps `wp_options`. Check PHP + WordPress requirements, admin + frontend, cache purge, scheduled checks, API settings, and sample shortcodes after update.
+* Source directory normalization renames a GitHub source archive’s single nested folder to `ecowitt-weather` when needed. If source can’t be normalized or filesystem permissions block replacement, update the `wp-content/plugins/ecowitt-weather*` plugin folder manually from verified `ecowitt-weather.zip`.
+* Update cache + `ecowitt_weather_auto_update` are removed on uninstall. Cache is cleared after upgrader completion. Multisite caches are cleared per-site on network uninstall.
+
 == Privacy ==
 
 API keys are stored in WordPress options. They are never rendered into shortcode output or included in request URLs shown to readers. Output is escaped. On uninstall, plugin settings and caches are removed.
@@ -331,6 +346,8 @@ Not for current real-time retrieval. They are saved for weather purposes later.
 
 = 1.2.6 =
 * Bumps version to **1.2.6**; aligns plugin header, `ECOWITT_WEATHER_VERSION`, `Ecowitt_Weather_Plugin::VERSION`, readme stable tag, and changelog.
+* Adds self-contained **GitHub update checker** for `MM0ZIF-WX/ecowitt-weather`, checking latest GitHub Release + `main` `Version`, offering WordPress plugins-dashboard updates, `plugins_api`, safe source-directory normalization, cache, `Update URI`, optional auto-update, release ZIP packaging guidance, and secret-safe token filters.
+* Supports WordPress per-plugin auto-update, `ECOWITT_WEATHER_AUTO_UPDATE`, `ecowitt_weather_auto_update`, `ecowitt_weather_auto_update` filter; GitHub repo/branch/metadata/package/cache filters; `ECOWITT_WEATHER_GITHUB_TOKEN`; update cache + option cleanup on uninstall.
 
 = 1.2.5 =
 * Adds `Ecowitt_Weather_API::get_history()` for Ecowitt `device/history`, `{unit,list}` conversion, source-unit conversion, invalid/unknown reading omission, safe errors, and secret scrubbing.
