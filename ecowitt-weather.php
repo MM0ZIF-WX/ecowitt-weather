@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Ecowitt Weather
  * Plugin URI:        https://www.ecowitt.net
- * Description:       Displays Ecowitt.net sensor readings. Every sensor gets its own shortcode, plus an all-sensors shortcode. Admin settings hold Ecowitt API credentials, device identity, and latitude/longitude, with a test button that fetches the last set of records.
+ * Description:       Displays Ecowitt.net weather sensors with per-sensor + all-sensor shortcodes, scalable radial + linear + battery gauges, scheduled email alerts, local/Ecowitt history trend charts, and public weather displays. Admin settings include API connection, device identity, location, alerts, and test connection.
  * Version:           1.2.6
  * Requires at least: 5.8
  * Requires PHP:     7.4
