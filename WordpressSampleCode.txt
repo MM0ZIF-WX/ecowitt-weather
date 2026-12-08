@@ -40,6 +40,24 @@
 <h3>VPD</h3>
 [ecowitt_gauge sensor="outdoor.vpd" title="Vapor pressure deficit" precision="3"]
 
+<h2>Trend charts</h2>
+<p>These charts use recorded scheduled-check history by default. Add <code>source="ecowitt"</code> to request Ecowitt <code>device/history</code> for full supported history; <code>cycle_type="5min"</code> is shown for 24-hour charts. They render accessible SVG immediately; when <strong>uPlot</strong> (MIT) is loaded or bundled, the included adapter upgrades the chart to interactive uPlot output. Unknown, missing, invalid, insufficient, or unrecorded readings are not invented.</p>
+
+<h3>Pressure trend — last 24 hours</h3>
+[ecowitt_pressure_chart source="ecowitt" cycle_type="5min" hours="24" width="720" height="280" title="Pressure (hPa)"]
+
+<h3>Indoor humidity trend — last 24 hours</h3>
+[ecowitt_indoor_humidity_chart source="ecowitt" cycle_type="5min" hours="24" width="720" height="280" title="Indoor humidity (%)"]
+
+<h3>Observed lightning activity — last 24 hours</h3>
+[ecowitt_lightning_chart source="ecowitt" cycle_type="5min" hours="24" width="720" height="280" title="Observed strikes per hour"]
+
+<h3>Lightning distance — last 24 hours</h3>
+[ecowitt_lightning_distance_chart source="ecowitt" cycle_type="5min" hours="24" width="720" height="280" title="Lightning distance (km)"]
+
+<h3>Generic pressure chart</h3>
+[ecowitt_trend_chart metric="pressure" source="ecowitt" cycle_type="5min" hours="12" width="640" height="240" title="Pressure — last 12 hours"]
+
 <h2>All numeric sensors</h2>
 [ecowitt_all_gauges]
 

@@ -25,6 +25,11 @@ class Ecowitt_Weather_API {
 	const REAL_TIME_ENDPOINT = 'device/real_time';
 
 	/**
+	 * History endpoint.
+	 */
+	const HISTORY_ENDPOINT = 'device/history';
+
+	/**
 	 * Device list endpoint.
 	 */
 	const DEVICE_LIST_ENDPOINT = 'device/list';
@@ -396,7 +401,7 @@ class Ecowitt_Weather_API {
 			$http_error_message = sprintf( __( 'Ecowitt returned HTTP %1$d.%2$s', 'ecowitt-weather' ), $http_code, $detail );
 			return self::error_result(
 				$http_error_message,
-				is_array( $decoded ) && isset( $decoded['code'] ) ? (int) $decoded['code'] : $http_code,
+				is_array( $decoded ) && ! empty( $decoded['code'] ) ? (int) $decoded['code'] : $http_code,
 				is_array( $decoded ) ? $decoded : null,
 				(string) $body
 			);
@@ -553,6 +558,239 @@ class Ecowitt_Weather_API {
 	}
 
 	/**
+	 * Fetch historical device data from Ecowitt `device/history`.
+	 *
+	 * Required `$args`: `start_date`, `end_date`, `call_back`.
+	 * Optional `$args`: `cycle_type`, `mac`, `imei`, `pressure_unitid`, `temp_unitid`, etc.
+	 *
+	 * @param array $args History request arguments.
+	 * @return array Normalised envelope. Successful empty history has `data: array()`; errors use `error`.
+	 */
+	public static function get_history( array $args = array() ) {
+		$settings = self::get_settings();
+		$app_key  = trim( (string) $settings['application_key'] );
+		$api_key  = trim( (string) $settings['api_key'] );
+
+		if ( '' === $app_key ) {
+			return self::error_result( __( 'Missing Ecowitt application key.', 'ecowitt-weather' ), 40017 );
+		}
+		if ( '' === $api_key ) {
+			return self::error_result( __( 'Missing Ecowitt API key.', 'ecowitt-weather' ), 40018 );
+		}
+
+		$saved_mac  = isset( $settings['mac'] ) ? trim( (string) $settings['mac'] ) : '';
+		$saved_imei = isset( $settings['imei'] ) ? trim( (string) $settings['imei'] ) : '';
+		$mac        = isset( $args['mac'] ) && '' !== trim( (string) $args['mac'] ) ? trim( (string) $args['mac'] ) : $saved_mac;
+		$imei       = isset( $args['imei'] ) && '' !== trim( (string) $args['imei'] ) ? trim( (string) $args['imei'] ) : $saved_imei;
+
+		if ( '' === $mac && '' === $imei ) {
+			return self::error_result( __( 'Missing device identifier. Enter a MAC address or IMEI.', 'ecowitt-weather' ), 40019 );
+		}
+
+		$start_date = isset( $args['start_date'] ) ? trim( (string) $args['start_date'] ) : '';
+		$end_date   = isset( $args['end_date'] ) ? trim( (string) $args['end_date'] ) : '';
+		$call_back  = isset( $args['call_back'] ) ? trim( (string) $args['call_back'] ) : '';
+		$cycle_type = isset( $args['cycle_type'] ) && '' !== trim( (string) $args['cycle_type'] ) ? trim( (string) $args['cycle_type'] ) : 'auto';
+
+		if ( '' === $start_date ) {
+			return self::error_result( __( 'Missing history start date.', 'ecowitt-weather' ) );
+		}
+		if ( '' === $end_date ) {
+			return self::error_result( __( 'Missing history end date.', 'ecowitt-weather' ) );
+		}
+		if ( '' === $call_back ) {
+			return self::error_result( __( 'Missing history call_back field selection.', 'ecowitt-weather' ) );
+		}
+
+		$query = array(
+			'application_key' => $app_key,
+			'api_key'         => $api_key,
+			'start_date'      => $start_date,
+			'end_date'        => $end_date,
+			'call_back'       => $call_back,
+			'cycle_type'      => $cycle_type,
+		);
+
+		if ( '' !== $mac ) {
+			$query['mac'] = $mac;
+		}
+		if ( '' !== $imei ) {
+			$query['imei'] = $imei;
+		}
+
+		// Optional Ecowitt unit IDs. Returned `unit` values are also converted in `history_series()`.
+		foreach ( array( 'temp_unitid', 'pressure_unitid', 'wind_speed_unitid', 'rainfall_unitid', 'solar_irradiance_unitid', 'capacity_unitid' ) as $unit_param ) {
+			if ( isset( $args[ $unit_param ] ) && '' !== (string) $args[ $unit_param ] && 0 !== (int) $args[ $unit_param ] ) {
+				$query[ $unit_param ] = (int) $args[ $unit_param ];
+			}
+		}
+
+		if ( function_exists( 'apply_filters' ) ) {
+			$query = apply_filters( 'ecowitt_weather_history_query', $query, $args, $settings );
+		}
+
+		$result = self::request( self::HISTORY_ENDPOINT, $query );
+		if ( ! empty( $result['success'] ) ) {
+			$result['fetched_at'] = time();
+		}
+		return $result;
+	}
+
+	/**
+	 * Convert an Ecowitt history series at a dot-separated field path to timestamped samples.
+	 *
+	 * @param array  $data        Ecowitt history `data`.
+	 * @param string $field       Dot-separated field, e.g. `pressure.relative`.
+	 * @param string $target_unit Optional output unit (`hPa`, `%`, `km`, etc.). Empty preserves numeric source value.
+	 * @param string $quantity    Unit quantity for conversion (`pressure`, `distance`, `temperature`, etc.).
+	 * @return array[] `[ timestamp, value ]` samples; invalid, missing, `"-"`, and null readings are omitted.
+	 */
+	public static function history_series_at( array $data, $field, $target_unit = '', $quantity = '' ) {
+		$series = self::history_path( $data, $field );
+		return self::history_series( $series, $target_unit, $quantity );
+	}
+
+	/**
+	 * Convert one Ecowitt `{ unit, list }` history series to timestamped samples.
+	 *
+	 * @param array  $series      Ecowitt series. `list` may contain `"-"`, null, invalid values, or be empty.
+	 * @param string $target_unit Optional output unit. Source unit is read from `series.unit`.
+	 * @param string $quantity    Unit quantity for conversion. Required when `$target_unit` is non-empty.
+	 * @return array[] `[ timestamp, value ]` samples sorted by timestamp.
+	 */
+	public static function history_series( array $series, $target_unit = '', $quantity = '' ) {
+		$target_unit = trim( (string) $target_unit );
+		$quantity    = trim( (string) $quantity );
+		if ( '' !== $target_unit && '' === $quantity ) {
+			return array();
+		}
+
+		$list = isset( $series['list'] ) && is_array( $series['list'] ) ? $series['list'] : array();
+		if ( empty( $list ) ) {
+			return array();
+		}
+
+		$source_unit = isset( $series['unit'] ) && is_scalar( $series['unit'] ) ? trim( (string) $series['unit'] ) : '';
+		$samples     = array();
+
+		foreach ( $list as $timestamp_raw => $value_raw ) {
+			$timestamp = self::history_timestamp( $timestamp_raw );
+			$value     = self::history_number( $value_raw );
+			if ( null === $timestamp || null === $value ) {
+				continue;
+			}
+
+			if ( '' === $target_unit ) {
+				$converted = $value;
+			} else {
+				if ( '' === $source_unit ) {
+					continue;
+				}
+				$converted = null;
+				if ( class_exists( 'Ecowitt_Weather_Units' ) ) {
+					$converted = Ecowitt_Weather_Units::convert_value( $value, $source_unit, $target_unit, $quantity );
+				}
+				if ( null === $converted || ! self::history_finite( $converted ) || ! is_numeric( $converted ) ) {
+					continue;
+				}
+				$converted = (float) $converted;
+			}
+
+			// Same timestamp readings are not duplicated; the last valid returned reading wins.
+			$samples[ (string) $timestamp ] = array( $timestamp, $converted );
+		}
+
+		$samples = array_values( $samples );
+		usort(
+			$samples,
+			function ( $a, $b ) {
+				if ( $a[0] === $b[0] ) {
+					return 0;
+				}
+				return $a[0] < $b[0] ? -1 : 1;
+			}
+		);
+		return $samples;
+	}
+
+	/**
+	 * Read an array at a dot-separated path.
+	 *
+	 * @param array  $data  Source data.
+	 * @param string $field Dot-separated field.
+	 * @return array
+	 */
+	private static function history_path( array $data, $field ) {
+		$current = $data;
+		$parts   = explode( '.', (string) $field );
+		foreach ( $parts as $part ) {
+			if ( '' === $part || ! is_array( $current ) || ! array_key_exists( $part, $current ) ) {
+				return array();
+			}
+			$current = $current[ $part ];
+		}
+		return is_array( $current ) ? $current : array();
+	}
+
+	/**
+	 * Valid Unix timestamp from an Ecowitt list key, or a readable timestamp.
+	 *
+	 * @param mixed $value Timestamp.
+	 * @return int|null
+	 */
+	private static function history_timestamp( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return null;
+		}
+		$raw = trim( (string) $value );
+		if ( '' === $raw || '-' === $raw ) {
+			return null;
+		}
+		if ( is_numeric( $raw ) ) {
+			$timestamp = (int) $raw;
+			return $timestamp > 0 ? $timestamp : null;
+		}
+		if ( function_exists( 'strtotime' ) ) {
+			$timestamp = strtotime( $raw );
+			if ( false !== $timestamp && $timestamp > 0 ) {
+				return (int) $timestamp;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Valid numeric reading. `"-"`, null, invalid, NAN, and INF are unknown, not zero.
+	 *
+	 * @param mixed $value Value.
+	 * @return float|null
+	 */
+	private static function history_number( $value ) {
+		if ( ! is_scalar( $value ) || ! is_numeric( $value ) ) {
+			return null;
+		}
+		$number = (float) $value;
+		return self::history_finite( $number ) ? $number : null;
+	}
+
+	/**
+	 * PHP 7.4-compatible finite check.
+	 *
+	 * @param float $value Number.
+	 * @return bool
+	 */
+	private static function history_finite( $value ) {
+		if ( ! is_numeric( $value ) ) {
+			return false;
+		}
+		if ( function_exists( 'is_finite' ) ) {
+			return is_finite( (float) $value );
+		}
+		return abs( (float) $value ) !== INF;
+	}
+
+
+	/**
 	 * Fetch account device list from Ecowitt (for admin diagnostics / discovery).
 	 *
 	 * @param int $limit Devices per page.
@@ -637,8 +875,24 @@ class Ecowitt_Weather_API {
 			return self::error_result( $message );
 		}
 
+		$http_code = (int) wp_remote_retrieve_response_code( $response );
 		$body    = wp_remote_retrieve_body( $response );
 		$decoded = json_decode( (string) $body, true );
+
+		if ( $http_code < 200 || $http_code >= 300 ) {
+			$detail = '';
+			if ( is_array( $decoded ) && ! empty( $decoded['msg'] ) ) {
+				$detail = ' ' . sanitize_text_field( (string) $decoded['msg'] );
+			}
+			/* translators: 1: HTTP status code, 2: optional Ecowitt error detail. */
+			$http_error_message = sprintf( __( 'Ecowitt returned HTTP %1$d.%2$s', 'ecowitt-weather' ), $http_code, $detail );
+			return self::error_result(
+				$http_error_message,
+				is_array( $decoded ) && ! empty( $decoded['code'] ) ? (int) $decoded['code'] : $http_code,
+				is_array( $decoded ) ? $decoded : null,
+				(string) $body
+			);
+		}
 
 		if ( ! is_array( $decoded ) ) {
 			return self::error_result( __( 'Ecowitt returned invalid JSON.', 'ecowitt-weather' ), -1, null, (string) $body );

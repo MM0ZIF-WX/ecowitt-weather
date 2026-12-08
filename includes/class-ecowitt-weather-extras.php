@@ -62,6 +62,11 @@ class Ecowitt_Weather_Extras {
 			'ecowitt_indoor_mould_risk'    => array( __CLASS__, 'render_indoor_mould_risk' ),
 			'ecowitt_current_conditions'   => array( __CLASS__, 'render_current_conditions' ),
 			'ecowitt_alert_banner'         => array( __CLASS__, 'render_public_alert_banner' ),
+			'ecowitt_trend_chart'          => array( __CLASS__, 'render_trend_chart' ),
+			'ecowitt_pressure_chart'       => array( __CLASS__, 'render_pressure_chart' ),
+			'ecowitt_lightning_chart'      => array( __CLASS__, 'render_lightning_chart' ),
+			'ecowitt_lightning_distance_chart' => array( __CLASS__, 'render_lightning_distance_chart' ),
+			'ecowitt_indoor_humidity_chart' => array( __CLASS__, 'render_indoor_humidity_chart' ),
 		);
 
 		foreach ( $shortcodes as $tag => $callback ) {
@@ -1450,6 +1455,719 @@ class Ecowitt_Weather_Extras {
 			$sentence = (string) $atts['label'] . ' ' . $sentence;
 		}
 		return '<span class="ecowitt-weather ecowitt-current-conditions">' . esc_html( $sentence ) . '</span>';
+	}
+
+	// ------------------------------------------------------------------
+	// Trend charts (SVG fallback + bundled optional uPlot; local or Ecowitt history).
+	// ------------------------------------------------------------------
+
+	/**
+	 * `[ecowitt_trend_chart]`.
+	 *
+	 * metric=pressure|indoor_humidity|lightning|lightning_count|lightning_activity|lightning_distance
+ * source=local|ecowitt cycle_type=auto|5min|30min|4hour|1day
+ * pressure_source=auto|relative|absolute pressure_unitid="..." call_back="..."
+	 * hours=24 width=640 height=240 title="..." class="..."
+	 *
+	 * @param array $atts Shortcode attributes.
+	 * @return string
+	 */
+	public static function render_trend_chart( $atts = array() ) {
+		$atts = shortcode_atts(
+			array(
+				'metric' => 'pressure',
+				'hours'  => '24',
+				'width'  => '640',
+				'height' => '240',
+				'title'  => '',
+				'class'  => '',
+				'unknown' => '',
+				'source' => 'local', // local | ecowitt (Ecowitt device/history).
+				'cycle_type' => 'auto', // auto | 5min | 30min | 4hour | 1day.
+				'pressure_source' => 'auto', // auto | relative | absolute.
+				'pressure_unitid' => '', // Optional Ecowitt pressure unit ID.
+				'call_back' => '', // Optional Ecowitt call_back override.
+			),
+			is_array( $atts ) ? $atts : array(),
+			'ecowitt_trend_chart'
+		);
+
+		$metric = sanitize_key( (string) $atts['metric'] );
+		$hours  = max( 1, min( 720, (int) $atts['hours'] ) );
+		$width  = max( 240, min( 1200, (int) $atts['width'] ) );
+		$height = max( 140, min( 800, (int) $atts['height'] ) );
+		$now    = time();
+		$cutoff = $now - ( $hours * 3600 );
+		$samples = array();
+		$unit   = '';
+		$default_title = '';
+		$history_error = '';
+
+		$source = sanitize_key( (string) $atts['source'] );
+		if ( '' === $source ) {
+			$source = 'local';
+		}
+		if ( in_array( $source, array( 'api', 'history', 'cloud' ), true ) ) {
+			$source = 'ecowitt';
+		}
+		if ( ! in_array( $source, array( 'local', 'ecowitt' ), true ) ) {
+			return self::render_unknown( __( 'Trend chart unavailable; unknown source. Use local or ecowitt.', 'ecowitt-weather' ) );
+		}
+		$use_ecowitt = 'ecowitt' === $source;
+
+		if ( 'pressure' === $metric || 'pressure_drop' === $metric ) {
+			$metric = 'pressure';
+			$unit   = 'hPa';
+			$default_title = __( 'Pressure trend', 'ecowitt-weather' );
+			if ( $use_ecowitt ) {
+				$history_result = self::ecowitt_trend_samples( $metric, $hours, $now, $atts, $cutoff );
+				$samples = $history_result['samples'];
+				$history_error = $history_result['error'];
+			} else {
+				$history = self::pressure_history();
+				foreach ( $history as $sample ) {
+					if ( ! is_array( $sample ) || ! isset( $sample['timestamp'], $sample['pressure_hpa'] ) || ! is_numeric( $sample['pressure_hpa'] ) ) {
+						continue;
+					}
+					$timestamp = (int) $sample['timestamp'];
+					$value = (float) $sample['pressure_hpa'];
+					if ( $timestamp < $cutoff || $timestamp > $now || ! self::is_finite( $value ) ) {
+						continue;
+					}
+					$samples[] = array( $timestamp, $value );
+				}
+			}
+		} elseif ( 'indoor_humidity' === $metric || 'mould' === $metric || 'mold' === $metric || 'humidity' === $metric ) {
+			$metric = 'indoor_humidity';
+			$unit   = '%';
+			$default_title = __( 'Indoor humidity trend', 'ecowitt-weather' );
+			if ( $use_ecowitt ) {
+				$history_result = self::ecowitt_trend_samples( $metric, $hours, $now, $atts, $cutoff );
+				$samples = $history_result['samples'];
+				$history_error = $history_result['error'];
+			} else {
+				$history = function_exists( 'get_option' ) ? get_option( self::HUMIDITY_OPTION, array() ) : array();
+				if ( ! is_array( $history ) ) {
+					$history = array();
+				}
+				foreach ( $history as $sample ) {
+					if ( ! is_array( $sample ) || ! isset( $sample['timestamp'], $sample['humidity'] ) || ! is_numeric( $sample['humidity'] ) ) {
+						continue;
+					}
+					$timestamp = (int) $sample['timestamp'];
+					$value = (float) $sample['humidity'];
+					if ( $timestamp < $cutoff || $timestamp > $now || ! self::is_finite( $value ) ) {
+						continue;
+					}
+					$samples[] = array( $timestamp, $value );
+				}
+			}
+		} elseif ( 'lightning' === $metric || 'lightning_count' === $metric || 'lightning_activity' === $metric ) {
+			$metric = 'lightning_activity';
+			$unit   = __( 'strikes', 'ecowitt-weather' );
+			$default_title = __( 'Observed lightning activity', 'ecowitt-weather' );
+			if ( $use_ecowitt ) {
+				$history_result = self::ecowitt_trend_samples( $metric, $hours, $now, $atts, $cutoff );
+				$samples = $history_result['samples'];
+				$history_error = $history_result['error'];
+			} else {
+				$samples = self::lightning_activity_series( self::lightning_events(), $hours, $now );
+			}
+		} elseif ( 'lightning_distance' === $metric || 'lightning_distance_km' === $metric ) {
+			$metric = 'lightning_distance';
+			$unit   = 'km';
+			$default_title = __( 'Lightning distance trend', 'ecowitt-weather' );
+			if ( $use_ecowitt ) {
+				$history_result = self::ecowitt_trend_samples( $metric, $hours, $now, $atts, $cutoff );
+				$samples = $history_result['samples'];
+				$history_error = $history_result['error'];
+			} else {
+				$events = self::lightning_events();
+				foreach ( $events as $event ) {
+					if ( ! is_array( $event ) || ! isset( $event['timestamp'], $event['distance_km'] ) || ! is_numeric( $event['distance_km'] ) ) {
+						continue;
+					}
+					$timestamp = (int) $event['timestamp'];
+					$value = (float) $event['distance_km'];
+					if ( $timestamp < $cutoff || $timestamp > $now || ! self::is_finite( $value ) || $value < 0 ) {
+						continue;
+					}
+					$samples[] = array( $timestamp, $value );
+				}
+			}
+		} else {
+			return self::render_unknown( __( 'Trend chart unavailable; unknown metric. Use pressure, indoor_humidity, lightning, or lightning_distance.', 'ecowitt-weather' ) );
+		}
+
+		// Keep only real, finite readings inside the requested trailing window.
+		$clean_samples = array();
+		foreach ( $samples as $sample ) {
+			if ( ! is_array( $sample ) || ! isset( $sample[0], $sample[1] ) || ! is_numeric( $sample[1] ) ) {
+				continue;
+			}
+			$timestamp = (int) $sample[0];
+			$value     = (float) $sample[1];
+			if ( $timestamp < $cutoff || $timestamp > $now || ! self::is_finite( $value ) ) {
+				continue;
+			}
+			$clean_samples[] = array( $timestamp, $value );
+		}
+		$samples = $clean_samples;
+
+		$title = '' !== trim( (string) $atts['title'] ) ? (string) $atts['title'] : $default_title;
+		self::enqueue_trend_chart_assets();
+		if ( empty( $samples ) ) {
+			$message = '' !== trim( (string) $atts['unknown'] )
+				? (string) $atts['unknown']
+				: sprintf( __( 'Not enough recorded %s readings for a %d-hour trend chart.', 'ecowitt-weather' ), $metric, $hours );
+			if ( '' === trim( (string) $atts['unknown'] ) && '' !== trim( (string) $history_error ) ) {
+				$message = (string) $history_error;
+			}
+			return self::render_unknown( $message );
+		}
+
+		$classes = array( 'ecowitt-weather', 'ecowitt-trend-chart', 'ecowitt-trend-chart-' . $metric );
+		if ( '' !== trim( (string) $atts['class'] ) ) {
+			$classes[] = sanitize_html_class( (string) $atts['class'] );
+		}
+
+		return self::svg_trend_chart( $samples, $title, $unit, $width, $height, implode( ' ', array_map( 'sanitize_html_class', $classes ) ), $hours );
+	}
+
+
+	/**
+	 * Retrieve + normalise Ecowitt history for one trend-chart metric.
+	 *
+	 * @param string $metric Normalised metric.
+	 * @param int    $hours  Requested hours.
+	 * @param int    $now    Current Unix timestamp.
+	 * @param array  $atts   Shortcode attributes.
+	 * @param int    $cutoff Earliest output timestamp.
+	 * @return array `samples`, `error`.
+	 */
+	private static function ecowitt_trend_samples( $metric, $hours, $now, array $atts, $cutoff ) {
+		if ( ! class_exists( 'Ecowitt_Weather_API' ) ) {
+			return array( 'samples' => array(), 'error' => __( 'Ecowitt history unavailable; Ecowitt Weather API class is not loaded.', 'ecowitt-weather' ) );
+		}
+
+		$lightning = in_array( $metric, array( 'lightning_activity', 'lightning_distance' ), true );
+		if ( 'pressure' === $metric ) {
+			$call_back = 'pressure';
+		} elseif ( 'indoor_humidity' === $metric ) {
+			$call_back = 'indoor.humidity';
+		} else {
+			$call_back = 'lightning';
+		}
+		if ( isset( $atts['call_back'] ) && '' !== trim( (string) $atts['call_back'] ) ) {
+			$call_back = trim( (string) $atts['call_back'] );
+		}
+
+		$query_start = $cutoff;
+		if ( $lightning ) {
+			// Fetch one earlier reading, when available, to establish the count baseline at the window edge.
+			$query_start = $cutoff - 300;
+		}
+		$query_end = $now;
+		$cycle_type = isset( $atts['cycle_type'] ) && '' !== trim( (string) $atts['cycle_type'] ) ? trim( (string) $atts['cycle_type'] ) : 'auto';
+		if ( '' === sanitize_key( $cycle_type ) ) {
+			$cycle_type = 'auto';
+		}
+
+		$query = array(
+			'start_date' => self::history_datetime( $query_start ),
+			'end_date'   => self::history_datetime( $query_end ),
+			'call_back'  => $call_back,
+			'cycle_type' => $cycle_type,
+		);
+		if ( isset( $atts['pressure_unitid'] ) && '' !== (string) $atts['pressure_unitid'] ) {
+			$query['pressure_unitid'] = (int) $atts['pressure_unitid'];
+		}
+
+		$result = Ecowitt_Weather_API::get_history( $query );
+		if ( empty( $result['success'] ) ) {
+			$api_error = '';
+			if ( isset( $result['error'] ) && '' !== trim( (string) $result['error'] ) ) {
+				$api_error = trim( (string) $result['error'] );
+			} elseif ( isset( $result['msg'] ) && '' !== trim( (string) $result['msg'] ) ) {
+				$api_error = trim( (string) $result['msg'] );
+			}
+			$message = __( 'Ecowitt history unavailable.', 'ecowitt-weather' );
+			if ( '' !== $api_error ) {
+				/* translators: %s: scrubbed Ecowitt API error. */
+				$message = sprintf( __( 'Ecowitt history unavailable: %s', 'ecowitt-weather' ), $api_error );
+			}
+			return array( 'samples' => array(), 'error' => $message );
+		}
+
+		$data = isset( $result['data'] ) && is_array( $result['data'] ) ? $result['data'] : array();
+		if ( empty( $data ) ) {
+			return array( 'samples' => array(), 'error' => '' );
+		}
+
+		if ( 'pressure' === $metric ) {
+			$relative = Ecowitt_Weather_API::history_series_at( $data, 'pressure.relative', 'hPa', 'pressure' );
+			$absolute = Ecowitt_Weather_API::history_series_at( $data, 'pressure.absolute', 'hPa', 'pressure' );
+			$pressure_source = isset( $atts['pressure_source'] ) ? strtolower( trim( (string) $atts['pressure_source'] ) ) : 'auto';
+			$pressure_source = str_replace( array( 'pressure.', 'pressure_' ), '', $pressure_source );
+			if ( in_array( $pressure_source, array( 'relative', 'rel', 'pressure.relative' ), true ) ) {
+				$samples = $relative;
+			} elseif ( in_array( $pressure_source, array( 'absolute', 'abs', 'pressure.absolute' ), true ) ) {
+				$samples = $absolute;
+			} elseif ( ! empty( $relative ) ) {
+				$samples = $relative;
+			} else {
+				$samples = $absolute;
+			}
+			return array( 'samples' => $samples, 'error' => '' );
+		}
+
+		if ( 'indoor_humidity' === $metric ) {
+			$raw_samples = Ecowitt_Weather_API::history_series_at( $data, 'indoor.humidity' );
+			$samples = array();
+			foreach ( $raw_samples as $sample ) {
+				$value = (float) $sample[1];
+				if ( $value < 0.0 || $value > 100.0 ) {
+					continue;
+				}
+				$samples[] = array( (int) $sample[0], $value );
+			}
+			return array( 'samples' => $samples, 'error' => '' );
+		}
+
+		$raw_counts = Ecowitt_Weather_API::history_series_at( $data, 'lightning.count' );
+		$counts = array();
+		foreach ( $raw_counts as $sample ) {
+			$value = (float) $sample[1];
+			if ( $value < 0.0 || floor( $value ) !== $value ) {
+				continue;
+			}
+			$counts[] = array( (int) $sample[0], $value );
+		}
+
+		if ( empty( $counts ) ) {
+			return array( 'samples' => array(), 'error' => '' );
+		}
+
+		$raw_distances = Ecowitt_Weather_API::history_series_at( $data, 'lightning.distance', 'km', 'distance' );
+		$distances = array();
+		foreach ( $raw_distances as $sample ) {
+			$value = (float) $sample[1];
+			if ( $value < 0.0 ) {
+				continue;
+			}
+			$distances[ (string) (int) $sample[0] ] = $value;
+		}
+
+		$events = self::derive_lightning_events( $counts, $distances );
+		if ( 'lightning_distance' === $metric ) {
+			$samples = array();
+			foreach ( $events as $event ) {
+				if ( ! isset( $event['distance_km'] ) || ! is_numeric( $event['distance_km'] ) ) {
+					continue;
+				}
+				$samples[] = array( (int) $event['timestamp'], (float) $event['distance_km'] );
+			}
+		} else {
+			$samples = self::lightning_activity_series( $events, $hours, $now );
+		}
+
+		return array( 'samples' => $samples, 'error' => '' );
+	}
+
+	/**
+	 * Derive observed strike increases from Ecowitt's running daily count.
+	 * Reset/drop, unchanged, unknown, and invalid readings are not negative strikes.
+	 *
+	 * @param array[] $counts    `[ timestamp, count ]`, sorted or unsorted.
+	 * @param array   $distances timestamp-string keyed readable distances in km.
+	 * @return array[] Observed events; `count_delta`, optional `distance_km`.
+	 */
+	private static function derive_lightning_events( array $counts, array $distances = array() ) {
+		usort(
+			$counts,
+			function ( $a, $b ) {
+				if ( $a[0] === $b[0] ) {
+					return 0;
+				}
+				return $a[0] < $b[0] ? -1 : 1;
+			}
+		);
+
+		$events = array();
+		$previous_count = null;
+		foreach ( $counts as $sample ) {
+			if ( ! is_array( $sample ) || ! isset( $sample[0], $sample[1] ) || ! is_numeric( $sample[1] ) ) {
+				continue;
+			}
+			$timestamp = (int) $sample[0];
+			$current_count = (float) $sample[1];
+			if ( $current_count < 0.0 || floor( $current_count ) !== $current_count ) {
+				continue;
+			}
+
+			if ( null !== $previous_count ) {
+				if ( $current_count > $previous_count ) {
+					$distance_km = null;
+					if ( isset( $distances[ (string) $timestamp ] ) && is_numeric( $distances[ (string) $timestamp ] ) ) {
+						$distance_km = (float) $distances[ (string) $timestamp ];
+					}
+					$events[] = array(
+						'timestamp'   => $timestamp,
+						'count_delta' => $current_count - $previous_count,
+						'count'       => $current_count,
+						'distance_km' => $distance_km,
+					);
+				}
+				// Count reset/rollover, unchanged count, or lower count: no new inference.
+			}
+			$previous_count = $current_count;
+		}
+		return $events;
+	}
+
+	/**
+	 * WordPress-local `Y-m-d H:i:s` for Ecowitt history requests.
+	 *
+	 * @param int $timestamp Unix timestamp.
+	 * @return string
+	 */
+	private static function history_datetime( $timestamp ) {
+		$timestamp = (int) $timestamp;
+		if ( function_exists( 'wp_date' ) ) {
+			return (string) wp_date( 'Y-m-d H:i:s', $timestamp );
+		}
+		return date( 'Y-m-d H:i:s', $timestamp ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+	}
+
+	/**
+	 * `[ecowitt_pressure_chart]`.
+	 */
+	public static function render_pressure_chart( $atts = array() ) {
+		$atts = is_array( $atts ) ? $atts : array();
+		$atts['metric'] = 'pressure';
+		if ( empty( $atts['title'] ) ) {
+			$atts['title'] = __( 'Pressure trend', 'ecowitt-weather' );
+		}
+		return self::render_trend_chart( $atts );
+	}
+
+	/**
+	 * `[ecowitt_lightning_chart]`.
+	 */
+	public static function render_lightning_chart( $atts = array() ) {
+		$atts = is_array( $atts ) ? $atts : array();
+		$atts['metric'] = 'lightning';
+		if ( empty( $atts['title'] ) ) {
+			$atts['title'] = __( 'Observed lightning activity', 'ecowitt-weather' );
+		}
+		return self::render_trend_chart( $atts );
+	}
+
+	/**
+	 * `[ecowitt_lightning_distance_chart]`.
+	 */
+	public static function render_lightning_distance_chart( $atts = array() ) {
+		$atts = is_array( $atts ) ? $atts : array();
+		$atts['metric'] = 'lightning_distance';
+		if ( empty( $atts['title'] ) ) {
+			$atts['title'] = __( 'Lightning distance trend', 'ecowitt-weather' );
+		}
+		return self::render_trend_chart( $atts );
+	}
+
+	/**
+	 * `[ecowitt_indoor_humidity_chart]`.
+	 */
+	public static function render_indoor_humidity_chart( $atts = array() ) {
+		$atts = is_array( $atts ) ? $atts : array();
+		$atts['metric'] = 'indoor_humidity';
+		if ( empty( $atts['title'] ) ) {
+			$atts['title'] = __( 'Indoor humidity trend', 'ecowitt-weather' );
+		}
+		return self::render_trend_chart( $atts );
+	}
+
+	/**
+	 * Retained lightning events.
+	 *
+	 * @return array
+	 */
+	private static function lightning_events() {
+		if ( ! function_exists( 'get_option' ) || ! class_exists( 'Ecowitt_Weather_Alerts' ) ) {
+			return array();
+		}
+		$state = get_option( Ecowitt_Weather_Alerts::STATE_OPTION, array() );
+		if ( ! is_array( $state ) || empty( $state['lightning_events'] ) || ! is_array( $state['lightning_events'] ) ) {
+			return array();
+		}
+		return $state['lightning_events'];
+	}
+
+	/**
+	 * Hourly observed lightning activity series. `count_delta`, when available, counts reported strikes; otherwise one observed event per count increase.
+	 *
+	 * @param array $events Events.
+	 * @param int   $hours Hours.
+	 * @param int   $now Timestamp.
+	 * @return array
+	 */
+	public static function lightning_activity_series( array $events, $hours, $now = null ) {
+		$hours = max( 1, min( 720, (int) $hours ) );
+		$now   = null === $now ? time() : (int) $now;
+		$bucket_count = $hours;
+		$cutoff = $now - ( $hours * 3600 );
+
+		// Build hourly buckets across the requested trailing window.
+		$bucket_start = $cutoff;
+		$buckets = array();
+		for ( $i = 0; $i < $bucket_count; $i++ ) {
+			$buckets[ (string) ( $bucket_start + ( $i * 3600 ) ) ] = 0.0;
+		}
+
+		foreach ( $events as $event ) {
+			if ( ! is_array( $event ) || ! isset( $event['timestamp'] ) ) {
+				continue;
+			}
+			$timestamp = (int) $event['timestamp'];
+			if ( $timestamp < $cutoff || $timestamp > $now ) {
+				continue;
+			}
+			$index = (int) floor( ( $timestamp - $cutoff ) / 3600 );
+			if ( $index < 0 || $index >= $bucket_count ) {
+				continue;
+			}
+			$key = (string) ( $cutoff + ( $index * 3600 ) );
+			$amount = 1.0;
+			if ( isset( $event['count_delta'] ) && is_numeric( $event['count_delta'] ) && (float) $event['count_delta'] > 0 ) {
+				$amount = (float) $event['count_delta'];
+			}
+			$buckets[ $key ] += $amount;
+		}
+
+		$series = array();
+		foreach ( $buckets as $timestamp => $value ) {
+			$series[] = array( (int) $timestamp, (float) $value );
+		}
+		return $series;
+	}
+
+	/**
+	 * Enqueue optional uPlot adapter + uPlot itself when bundled/registered; SVG remains fallback.
+	 */
+	public static function enqueue_trend_chart_assets() {
+		if ( ! function_exists( 'wp_enqueue_script' ) ) {
+			return;
+		}
+
+		$plugin_file = defined( 'ECOWITT_WEATHER_FILE' ) ? ECOWITT_WEATHER_FILE : dirname( __DIR__ ) . '/ecowitt-weather.php';
+		$plugin_path = function_exists( 'plugin_dir_path' ) ? plugin_dir_path( $plugin_file ) : dirname( __DIR__ ) . '/';
+		$plugin_url  = function_exists( 'plugins_url' ) ? plugins_url( 'assets/', $plugin_file ) : '';
+		$version     = defined( 'ECOWITT_WEATHER_VERSION' ) ? ECOWITT_WEATHER_VERSION : '1.0.0';
+
+		$uplot_registered = false;
+		if ( function_exists( 'wp_script_is' ) ) {
+			$uplot_registered = wp_script_is( 'uplot', 'registered' ) || wp_script_is( 'uPlot', 'registered' ) || wp_script_is( 'uplot', 'enqueued' ) || wp_script_is( 'uPlot', 'enqueued' );
+		}
+
+		if ( $uplot_registered ) {
+			if ( wp_script_is( 'uplot', 'registered' ) ) {
+				wp_enqueue_script( 'uplot' );
+			} elseif ( wp_script_is( 'uPlot', 'registered' ) ) {
+				wp_enqueue_script( 'uPlot' );
+			}
+		} else {
+			$script_candidates = array(
+				'vendor/uPlot/dist/uPlot.iife.min.js',
+				'vendor/uplot/dist/uPlot.iife.min.js',
+				'vendor/uPlot/dist/uPlot.min.js',
+				'vendor/uPlot/dist/uPlot.iife.js',
+				'vendor/uplot/dist/uPlot.min.js',
+				'js/uPlot.iife.min.js',
+				'js/uPlot.min.js',
+			);
+			$script_relative = '';
+			foreach ( $script_candidates as $candidate ) {
+				if ( is_readable( $plugin_path . 'assets/' . $candidate ) ) {
+					$script_relative = $candidate;
+					break;
+				}
+			}
+
+			if ( '' !== $script_relative && '' !== $plugin_url ) {
+				wp_enqueue_script( 'uplot', $plugin_url . $script_relative, array(), '1.6.32', true );
+				$uplot_registered = true;
+
+				$style_candidates = array(
+					'vendor/uPlot/dist/uPlot.min.css',
+					'vendor/uplot/dist/uPlot.min.css',
+					'vendor/uPlot/dist/uPlot.css',
+					'vendor/uplot/dist/uPlot.css',
+					'js/uPlot.min.css',
+				);
+				if ( function_exists( 'wp_enqueue_style' ) ) {
+					foreach ( $style_candidates as $style_candidate ) {
+						if ( ! is_readable( $plugin_path . 'assets/' . $style_candidate ) ) {
+							continue;
+						}
+						wp_enqueue_style( 'uplot-css', $plugin_url . $style_candidate, array(), '1.6.32' );
+						break;
+					}
+				}
+			}
+		}
+
+		if ( function_exists( 'apply_filters' ) ) {
+			$uplot_registered = (bool) apply_filters( 'ecowitt_weather_uplot_available', $uplot_registered );
+		}
+
+		// Enqueue CSS registered by a separate uPlot plugin when available.
+		if ( $uplot_registered && function_exists( 'wp_style_is' ) && function_exists( 'wp_enqueue_style' ) ) {
+			if ( wp_style_is( 'uplot-css', 'registered' ) ) {
+				wp_enqueue_style( 'uplot-css' );
+			} elseif ( wp_style_is( 'uPlot-css', 'registered' ) ) {
+				wp_enqueue_style( 'uPlot-css' );
+			} elseif ( wp_style_is( 'uplot', 'registered' ) ) {
+				wp_enqueue_style( 'uplot' );
+			}
+		}
+
+		$adapter = $plugin_path . 'assets/js/ecowitt-uplot.js';
+		if ( is_readable( $adapter ) && '' !== $plugin_url ) {
+			$dependencies = $uplot_registered ? array( 'uplot' ) : array();
+			// Another plugin may register `uPlot` instead of `uplot`.
+			if ( $uplot_registered && function_exists( 'wp_script_is' ) && ! wp_script_is( 'uplot', 'registered' ) && ! wp_script_is( 'uplot', 'enqueued' ) ) {
+				if ( wp_script_is( 'uPlot', 'registered' ) || wp_script_is( 'uPlot', 'enqueued' ) ) {
+					$dependencies = array( 'uPlot' );
+				}
+			}
+			wp_enqueue_script( 'ecowitt-weather-uplot', $plugin_url . 'js/ecowitt-uplot.js', $dependencies, $version, true );
+		}
+	}
+
+	/**
+	 * Build simple accessible SVG line chart.
+	 *
+	 * @param array  $samples timestamp/value samples.
+	 * @param string $title Chart title.
+	 * @param string $unit Unit label.
+	 * @param int    $width Width.
+	 * @param int    $height Height.
+	 * @param string $class Classes.
+	 * @param int    $hours Window hours.
+	 * @return string
+	 */
+	private static function svg_trend_chart( array $samples, $title, $unit, $width, $height, $class = '', $hours = 24 ) {
+		usort(
+			$samples,
+			function ( $a, $b ) {
+				return (int) $a[0] - (int) $b[0];
+			}
+		);
+
+		$clean = array();
+		foreach ( $samples as $sample ) {
+			if ( ! isset( $sample[0], $sample[1] ) || ! is_numeric( $sample[1] ) || ! self::is_finite( (float) $sample[1] ) ) {
+				continue;
+			}
+			$clean[] = array( (int) $sample[0], (float) $sample[1] );
+		}
+		if ( empty( $clean ) ) {
+			return self::render_unknown( __( 'No usable trend data.', 'ecowitt-weather' ) );
+		}
+
+		$values = array();
+		$timestamps = array();
+		foreach ( $clean as $sample ) {
+			$timestamps[] = $sample[0];
+			$values[] = $sample[1];
+		}
+		$min_value = min( $values );
+		$max_value = max( $values );
+		if ( $min_value === $max_value ) {
+			$padding = max( 0.5, abs( $min_value ) * 0.05 );
+			$min_value -= $padding;
+			$max_value += $padding;
+		}
+		// Small numeric headroom; keep zero baselines for non-negative data when close.
+		$value_span = $max_value - $min_value;
+		if ( $value_span <= 0 ) {
+			$value_span = 1.0;
+		}
+
+		$min_time = min( $timestamps );
+		$max_time = max( $timestamps );
+		if ( $min_time === $max_time ) {
+			$min_time -= 3600;
+			$max_time += 3600;
+		}
+		$time_span = max( 1, $max_time - $min_time );
+
+		$left   = 52;
+		$right  = 16;
+		$top    = 30;
+		$bottom = 34;
+		$plot_w = max( 1, $width - $left - $right );
+		$plot_h = max( 1, $height - $top - $bottom );
+
+		$points = array();
+		$point_circles = '';
+		$count = count( $clean );
+		foreach ( $clean as $i => $sample ) {
+			$x = $left + ( ( $sample[0] - $min_time ) / $time_span ) * $plot_w;
+			$y = $top + $plot_h - ( ( $sample[1] - $min_value ) / $value_span ) * $plot_h;
+			$x = max( $left, min( $left + $plot_w, $x ) );
+			$y = max( $top, min( $top + $plot_h, $y ) );
+			$points[] = self::format_number( $x, 2 ) . ',' . self::format_number( $y, 2 );
+			// Avoid clutter on dense series; circles only for small series.
+			if ( $count <= 60 ) {
+				$point_circles .= '<circle cx="' . esc_attr( self::format_number( $x, 2 ) ) . '" cy="' . esc_attr( self::format_number( $y, 2 ) ) . '" r="2.5" fill="#2563eb"><title>' . esc_html( self::format_local( $sample[0], 'Y-m-d H:i' ) . ': ' . self::format_number( $sample[1], 2 ) . ' ' . $unit ) . '</title></circle>';
+			}
+		}
+
+		$title_id = function_exists( 'wp_unique_id' ) ? wp_unique_id( 'ecowitt-trend-' ) : uniqid( 'ecowitt-trend-' );
+		$svg_title = $title . ( '' !== $unit ? ' (' . $unit . ')' : '' );
+		$first_label = self::format_local( $min_time, 'M j H:i' );
+		$last_label  = self::format_local( $max_time, 'M j H:i' );
+		$current   = self::format_number( $clean[ count( $clean ) - 1 ][1], 2 );
+		$min_label = self::format_number( min( array_column( $clean, 1 ) ), 2 );
+		$max_label = self::format_number( max( array_column( $clean, 1 ) ), 2 );
+		$summary   = sprintf( __( '%1$s. %2$d readings over %3$d hours. Latest %4$s %5$s. Range %6$s to %7$s.', 'ecowitt-weather' ), $title, $count, (int) $hours, $current, $unit, $min_label, $max_label );
+
+		$grid = '';
+		$grid .= '<line x1="' . esc_attr( (string) $left ) . '" y1="' . esc_attr( (string) $top ) . '" x2="' . esc_attr( (string) $left ) . '" y2="' . esc_attr( (string) ( $top + $plot_h ) ) . '" stroke="#d1d5db"/>';
+		$grid .= '<line x1="' . esc_attr( (string) $left ) . '" y1="' . esc_attr( (string) ( $top + $plot_h ) ) . '" x2="' . esc_attr( (string) ( $left + $plot_w ) ) . '" y2="' . esc_attr( (string) ( $top + $plot_h ) ) . '" stroke="#d1d5db"/>';
+		$grid .= '<line x1="' . esc_attr( (string) $left ) . '" y1="' . esc_attr( (string) $top ) . '" x2="' . esc_attr( (string) ( $left + $plot_w ) ) . '" y2="' . esc_attr( (string) $top ) . '" stroke="#f3f4f6"/>';
+		$grid .= '<text x="4" y="' . esc_attr( (string) ( $top + 4 ) ) . '" font-size="11" fill="#4b5563">' . esc_html( $max_label ) . '</text>';
+		$grid .= '<text x="4" y="' . esc_attr( (string) ( $top + $plot_h ) ) . '" font-size="11" fill="#4b5563">' . esc_html( $min_label ) . '</text>';
+
+		$uplot_payload = array(
+			'title'  => $title,
+			'unit'   => $unit,
+			'width'  => $width,
+			'height' => $height,
+			'data'   => array( $timestamps, $values ),
+		);
+		$uplot_json    = function_exists( 'wp_json_encode' ) ? wp_json_encode( $uplot_payload ) : json_encode( $uplot_payload );
+		$uplot_attr    = is_string( $uplot_json ) && '' !== $uplot_json ? ' data-ecowitt-uplot="' . esc_attr( $uplot_json ) . '"' : '';
+
+		$html  = '<figure class="' . esc_attr( $class ) . '" style="margin:0;max-width:100%;">';
+		$html .= '<div class="ecowitt-uplot-target ecowitt-trend-scroll"' . $uplot_attr . '>';
+		$html .= '<svg viewBox="0 0 ' . esc_attr( (string) $width ) . ' ' . esc_attr( (string) $height ) . '" width="' . esc_attr( (string) $width ) . '" height="' . esc_attr( (string) $height ) . '" role="img" aria-labelledby="' . esc_attr( $title_id ) . '" style="max-width:100%;height:auto;background:#fff;">';
+		$html .= '<title id="' . esc_attr( $title_id ) . '">' . esc_html( $summary ) . '</title>';
+		$html .= '<desc>' . esc_html( sprintf( __( 'Time series chart. Earliest %s; latest %s.', 'ecowitt-weather' ), $first_label, $last_label ) ) . '</desc>';
+		$html .= '<rect x="0" y="0" width="100%" height="100%" fill="#fff"/>';
+		$html .= '<text x="' . esc_attr( (string) $left ) . '" y="18" font-size="14" font-weight="600" fill="#111827">' . esc_html( $title ) . '</text>';
+		$html .= '<text x="' . esc_attr( (string) ( $width - $right ) ) . '" y="18" font-size="12" fill="#4b5563" text-anchor="end">' . esc_html( $unit ) . '</text>';
+		$html .= $grid;
+		$html .= '<polyline fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="' . esc_attr( implode( ' ', $points ) ) . '"/>';
+		$html .= $point_circles;
+		$html .= '<text x="' . esc_attr( (string) $left ) . '" y="' . esc_attr( (string) ( $height - 10 ) ) . '" font-size="11" fill="#4b5563">' . esc_html( $first_label ) . '</text>';
+		$html .= '<text x="' . esc_attr( (string) ( $left + $plot_w ) ) . '" y="' . esc_attr( (string) ( $height - 10 ) ) . '" font-size="11" fill="#4b5563" text-anchor="end">' . esc_html( $last_label ) . '</text>';
+		$html .= '</svg>';
+		$html .= '</div>';
+		$html .= '<figcaption class="ecowitt-trend-summary">' . esc_html( $summary ) . '</figcaption>';
+		$html .= '</figure>';
+		return $html;
 	}
 
 	// ------------------------------------------------------------------

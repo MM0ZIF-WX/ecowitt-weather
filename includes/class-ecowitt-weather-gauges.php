@@ -270,6 +270,9 @@ class Ecowitt_Weather_Gauges {
 		}
 
 		$atts   = is_array( $atts ) ? $atts : array();
+		if ( 'lightning.count' === strtolower( $key ) && empty( $atts['orientation'] ) ) {
+			$atts['orientation'] = 'horizontal';
+		}
 		$system = Ecowitt_Weather_Units::current_system();
 		if ( ! empty( $atts['unit_system'] ) ) {
 			$system = Ecowitt_Weather_Units::normalize_system( $atts['unit_system'] );
@@ -777,10 +780,17 @@ class Ecowitt_Weather_Gauges {
 			$profile['min'] = 0.0;
 			$profile['max'] = 50.0;
 		} elseif ( self::key_contains( $key_lc, 'lightning_count' ) || 'lightning.count' === $key_lc ) {
-			$profile['type']     = 'linear';
-			$profile['min']      = 0.0;
-			$profile['max']      = 100.0;
-			$profile['valueDec'] = 0;
+			// Ecowitt reports a daily strike counter, not a percentage. Use a
+			// simple horizontal bar with readable integer ticks and a dynamic
+			// ceiling; exact recent activity is available separately.
+			$profile['type']       = 'linear';
+			$profile['min']        = 0.0;
+			$profile['max']        = 10.0;
+			$profile['valueDec']   = 0;
+			$profile['barWidth']   = 10;
+			$profile['majorTicks'] = array( 0, 1, 5, 10, 25, 50, 100 );
+			$profile['minorTicks'] = 0;
+			$profile['highlights'] = array();
 		}
 
 		// Keep generated scales sensible if current value is outside defaults;

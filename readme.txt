@@ -153,6 +153,41 @@ All shortcodes below render escaped output. Missing readings are reported as unk
 * `frost="true|false"`, `lightning="true|false"`, `class`, `title`, `empty`. Empty output is shown only if `empty="..."`; otherwise nothing renders when clear. No email latch is consumed or reset by displaying this banner.
 * `[ecowitt_alert_banner empty="No frost or lightning warnings"]`, `[ecowitt_alert_banner frost="true" lightning="false"]`.
 
+=== Trend charts (local or Ecowitt history; SVG + bundled uPlot) ===
+
+* **`[ecowitt_trend_chart metric="pressure" hours="24" source="ecowitt" cycle_type="5min" width="640" height="240"]`.** Accessible inline SVG sparkline/line chart with title, range, latest value, timestamps, accessible summary, responsive `max-width`, and optional `title`, `class`, `unknown`. Bundled **uPlot 1.6.32** (MIT) automatically upgrades it to interactive output.
+* **`metric="pressure"`.** Recorded pressure in hPa. With local history, relative/absolute pressure is normalized by scheduled checks. With Ecowitt history, `pressure.relative` / `pressure.absolute` source units are converted.
+* **`metric="indoor_humidity"`.** Recorded indoor humidity percentage. Aliases `humidity`, `mould`, `mold`.
+* **`metric="lightning"` / `metric="lightning_activity"`.** Observed count increases per hourly bucket. `count_delta` contributes multiple reported strikes when available; otherwise each observed count increase contributes one. This chart does not invent unobserved strikes. `metric="lightning_count"` alias.
+* **`metric="lightning_distance"`.** Event-distance time series of observed lightning-event distances in km; events without readable distance are omitted. `metric="lightning_distance_km"` alias.
+* Convenience shortcodes: **`[ecowitt_pressure_chart]`**, **`[ecowitt_lightning_chart]`**, **`[ecowitt_lightning_distance_chart]`**, **`[ecowitt_indoor_humidity_chart]`**. All accept `hours`, `width`, `height`, `title`, `class`, `unknown`, plus the history attributes below.
+* **Available local history.** `source="local"` (default) uses scheduled checks. Pressure history is retained for at least 24 hours; observed lightning events are retained up to 24 hours; indoor humidity is retained for up to 24 hours. Requested `hours` can be 1–720, but only samples actually recorded are shown. Charts render “Not enough recorded...” rather than padded/fabricated values. Unknown or insufficiently recorded readings are not converted to zero.
+* **Ecowitt history source.** `source="ecowitt"` (aliases `api`, `history`, `cloud`) retrieves real Ecowitt `device/history` data for `pressure`, `indoor_humidity`, `lightning`, and `lightning_distance`. It requests `pressure`, `indoor.humidity`, or `lightning`; `call_back="..."` can override the field/group. `start_date`, `end_date`, `application_key`, `api_key`, `mac`/`imei`, and `call_back` are supplied internally. Required Ecowitt account keys, device identifier, station retention, and station support still apply. No readings are padded or invented; `"-"`, null, invalid, missing, unknown, `data: []`, insufficient, or out-of-range readings remain omitted. API, HTTP, JSON, and Ecowitt errors are shown honestly when no chart can be rendered.
+  * `hours` sets both requested Ecowitt range and output filtering; `cycle_type="auto"` (default), `5min`, `30min`, `4hour`, or `1day` is forwarded. `cycle_type="5min"` is suitable for a 24-hour `hours="24"` chart when station retention permits. Available `cycle_type` values can depend on range/station. `hours="24"` cannot recover readings Ecowitt never recorded.
+  * Pressure uses `pressure.relative`, falling back to `pressure.absolute`, in `hPa`. `pressure_source="relative"`, `pressure_source="absolute"`, or `pressure_source="auto"` selects source. `pressure_unitid` can request a supported Ecowitt unit ID; returned source `unit` values are converted. Pressure history remains distinct between relative and absolute.
+  * `indoor.humidity` percentage readings are read from Ecowitt; integer or numeric valid values in `0–100` are accepted, invalid values omitted.
+  * Lightning uses Ecowitt `lightning.count`, a **running daily counter**, plus readable `lightning.distance`. Positive count increases are recorded as observed `count_delta`; count reset/rollover, lower count, unchanged count, unknown readings, and count-only readings create no new inference. Count increases and distance must not be treated as invented per-strike data. `lightning_distance` includes only observed count-increase events with readable numeric distance; output distance is km and returned `unit` (e.g. km/mi) is converted when supported. `lightning` counts observed count increases, with `count_delta` when Ecowitt history supports it. `lightning_distance` events without readable distance are omitted.
+  * Arbitrary sensors are not added. Other trends require additional retention or another `device/history` field adapter. Real-time shortcodes alone cannot produce historical charts.
+  * Developer `Ecowitt_Weather_API::get_history()` accepts `start_date`, `end_date`, `call_back`, `cycle_type`, `mac`, `imei`, `pressure_unitid`, `temp_unitid`, `wind_speed_unitid`, `rainfall_unitid`, `solar_irradiance_unitid`, `capacity_unitid`. `HISTORY_ENDPOINT = device/history`. `Ecowitt_Weather_API::history_series()` / `history_series_at()` convert `{unit,list}` series to `[timestamp,value]`, skipping `"-"`, null, invalid, unknown, and unsupported-unit readings. Requests use WordPress-local `Y-m-d H:i:s` start/end values; confirm Ecowitt’s expected timezone and actual station response. Filter `ecowitt_weather_history_query`.
+* **Lightning Count gauge.** `[ecowitt_lightning_count_gauge]` / generated Lightning Count uses a horizontal integer bar rather than a misleading percentage. Ecowitt reports a **daily strike counter**, not strikes percentage. Scale starts at 0, integer ticks include 0/1/5/10/25/50/100, expands dynamically for higher values, and can be overridden with `min`, `max`, `major_ticks`, `orientation`, `width`, `height`, `bar_width`, etc. The daily count alone does not show recent proximity or severity; use `[ecowitt_lightning_chart]`, `[ecowitt_lightning_distance_chart]`, `[ecowitt_alert_banner]`, or Lightning nearby email for observed recent strikes within X km in Y minutes.
+
+=== Bundled uPlot rendering ===
+
+* The built-in **inline SVG** chart is always rendered first as accessible fallback.
+* **[uPlot](https://github.com/leeoniya/uPlot) 1.6.32** (MIT licensed) is bundled. `assets/js/ecowitt-uplot.js` automatically uses it and replaces matching SVG fallback inside `.ecowitt-uplot-target`. SVG remains when rendering fails.
+* Bundled files:
+  ```text
+  assets/vendor/uPlot/dist/uPlot.iife.min.js
+  assets/vendor/uPlot/dist/uPlot.min.css
+  assets/vendor/uPlot/LICENSE
+  ```
+  An already-registered/enqueued `uplot` / `uPlot` script from another plugin is reused. Other detected paths include `assets/vendor/uplot/dist/...`, `assets/vendor/uPlot/dist/uPlot.iife.js`, `assets/vendor/uPlot/dist/uPlot.min.js`, `assets/js/uPlot.iife.min.js`, and `assets/js/uPlot.min.js`.
+* uPlot copyright + MIT license notice are retained in `assets/vendor/uPlot/LICENSE`. SVG-only rendering remains available if interactive rendering fails.
+* uPlot rendering includes time scale, unit series label, title, legend, cursor/selection, responsive width CSS, real recorded samples only, and SVG restoration on rendering failure. It does not add unrecorded data.
+* `render_trend_chart` emits real `data-ecowitt-uplot` payloads containing aligned Unix-timestamp + value arrays. Convenience shortcodes use the same path.
+* CSS hook `.ecowitt-uplot-target`, `.ecowitt-uplot-rendered`, `.ecowitt-trend-scroll`; JS rescan API `window.ecowittWeatherRenderUplotCharts()`. Developer filter `ecowitt_weather_uplot_available`.
+* Re-render injected shortcodes/charts by calling `window.ecowittWeatherRenderUplotCharts()`.
+
 === Weather badge PNG for forum signatures ===
 
 * **`[ecowitt_weather_badge]`.** Alias `[ecowitt_badge]`. Renders an `<img>` pointing to a dynamically generated **PNG sticker**. It does not wrap it in a link.
