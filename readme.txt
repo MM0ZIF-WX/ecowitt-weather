@@ -4,7 +4,7 @@ Tags: ecowitt, weather, shortcodes, sensors, weather station
 Requires at least: 5.8
 Tested up to: 8.1
 Requires PHP: 7.4
-Stable tag: 1.2.6
+Stable tag: 1.2.7
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -343,6 +343,9 @@ The sensor was not returned by Ecowitt for your device, or the key name differs.
 Not for current real-time retrieval. They are saved for weather purposes later.
 
 == Changelog ==
+
+= 1.2.7 =
+* Publishes verified GitHub Release asset **`ecowitt-weather.zip`**, correctly rooted under `ecowitt-weather/`, for WordPress plugins-dashboard + auto-update testing; aligns version + stable tag + changelog; excludes accidental/downloaded packaging content.
 
 = 1.2.6 =
 * Bumps version to **1.2.6**; aligns plugin header, `ECOWITT_WEATHER_VERSION`, `Ecowitt_Weather_Plugin::VERSION`, readme stable tag, and changelog.
