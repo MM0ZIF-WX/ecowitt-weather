@@ -231,7 +231,7 @@ Every known or discovered sensor also gets `[ecowitt_<sensor_key>_gauge]`; dots 
     [ecowitt_all_gauges group="wind" type="radial"]
     [ecowitt_all_gauges search="temperature" size="240"]
 
-Only numeric readings can be gauged; text/battery-state sensors are omitted from `[ecowitt_all_gauges]`.
+Only numeric readings can be gauged; non-numeric text states are omitted from `[ecowitt_all_gauges]`. Numeric `battery.*` readings are included and use horizontal battery profiles.
 
 **Gauge + readings unit system.** The admin **Gauge Unit System** switch applies to every compatible gauge and readings table; `[ecowitt_all_gauges]`, `[ecowitt_all_sensors]`, `[ecowitt_all]`, individual `[ecowitt_gauge]` / `[ecowitt_sensor_gauge]`, `[ecowitt_sensor]`, `[ecowitt]`, generated per-sensor `_gauge`, and generated plain per-sensor shortcodes, initial rendering, and AJAX gauge refreshes all use it. Choose `imperial`, `metric`, or `nautical`. A shortcode can override the saved switch with `unit_system="metric"`, `unit_system="nautical"`, or `unit_system="imperial"`. Existing per-gauge `units`, `min`, `max`, `major_ticks`, `highlights`, etc. remain authoritative for that gauge; they are not silently rewritten by the global profile. Per-gauge `units` can request a supported output unit directly and converts the numeric reading when conversion is possible. Unknown/source-specific sensors and quantities with no supported conversion remain unchanged.
 
@@ -249,14 +249,30 @@ Gauge attributes:
 * `stale_after`: seconds since the **sensor’s own** last-updated timestamp before showing **Stale**, with a visible last-updated timestamp and dimmed `ecowitt-gauge-stale` state. Default: saved **Stale Data Threshold**, normally `300`. `stale_after="600"` overrides per dial; `stale_after="0"` disables checking for that dial. Sensors without a valid timestamp show **Last updated unknown**. Missing/unusable readings on refresh retain the last known value while freshness is re-evaluated. Fresh, stale, unknown-age, and disabled states are exposed through `data-ecowitt-stale-state`, `data-ecowitt-stale`, `data-ecowitt-last-updated`, and accessible text. Hiding stale readings is not required; their value remains visible. `type="radial"` or `type="linear"`; `auto` infers a sensible type.
 * `title` or `label`; `units`; explicit `min`, `max`; `value` is read from Ecowitt.
 * `precision`; numeric display precision passed to Canvas Gauges.
-* `width`, `height`, `size`; `orientation="horizontal"` for horizontal linear gauges.
+* `width`, `height`; `size` numeric pixels, `size="50%"`, or `scale="0.5"` / `scale="50%"`. `size="50%"` scales the normal width + height to half; `scale="0.5"` / `scale="50%"` does the same and can also scale explicit `width`, `height`, or numeric `size`. Scale accepts `0.1`–`4` (`10%`–`400%`); clamped. Existing numeric `size` remains pixels. `orientation="horizontal"` for horizontal linear gauges.
 * `class`.
 * `animation="true|false"`, `animation_duration`.
 * `refresh`: polling interval in seconds; default `300`, `refresh="0"` disables updates; positive values below `30` are raised to `30`. Cached Ecowitt readings refresh according to plugin cache duration.
 * `highlights`: JSON, e.g. `highlights='[{"from":0,"to":50,"color":"#4caf50"},{"from":50,"to":100,"color":"#f44336"}]'`.
 * `major_ticks`: comma-separated ticks. Numeric entries are converted to numbers.
 * `needle_type="arrow|line"`, `bar_width`, `border_radius`, `color_plate`, `color_numbers`.
+* `bar_progress="true|false"`. Voltage/unknown battery progress is disabled without a real range; explicit numeric `min` + `max` re-enables it; `bar_progress` can override.
 * `group`, `search`, `size`, `class`, etc. on `[ecowitt_all_gauges]`.
+
+**Battery gauges.** All numeric `battery.*` sensors default to horizontal `LinearGauge`, rather than an unrelated temperature/humidity profile or a misleading percentage-of-full scale. Explicit `type="radial"`, `type="linear"`, `orientation`, `min`, `max`, size, and tick attributes still take precedence.
+
+* **Percentage battery:** `0–100`, integer `%`, e.g. `battery.ws6006_console`; ticks `0/20/40/60/80/100`; red `0–20`, yellow `20–50`, green `50–100`. `min`, `max`, `major_ticks`, `highlights` can override.
+* **Binary low/normal:** `0 = normal`, `1 = low`, **not** `1 = full`; ticks `Normal` / `Low`. Applies to documented Ecowitt binary keys such as `battery.t_rh_p_sensor`, `battery.outdoor_t_rh_sensor`, `battery.sensor_array`, `battery.temp_humidity_sensor_ch1`–`8`.
+* **Pentastep battery:** integer `0–5`; `0` almost depleted, `1` battery `1–20%`, `2–5` progressively fuller; **not** percentage. Applies to `battery.lightning_sensor`, `battery.aqi_combo_sensor`, selected leak + PM sensors, etc. `0–1` red, `1–2` yellow, `2–5` green.
+* **Voltage battery:** numeric voltage reading, integer precision `2`, but **no invented full/empty scale** and no percentage progress. Supply hardware-correct `min`, `max`, `major_ticks` if known. Applies to documented voltage keys + `V` unit. Check manufacturer full/empty voltage.
+* **Other/unknown battery:** horizontal numeric reading, no invented percentage scale; unknown readings are not converted to invented values. No reading is shown as `0`, `full`, `normal`, or `low` without an actual matching reading.
+
+For example:
+
+    [ecowitt_gauge sensor="battery.ws6006_console" size="50%"]
+    [ecowitt_gauge sensor="battery.lightning_sensor" scale="0.5"]
+    [ecowitt_gauge sensor="battery.console" min="3.2" max="4.2" scale="50%"]
+    [ecowitt_battery_ws6006_console_gauge size="50%"]
 
 **Sensible inferred mappings.** Unless overridden, temperature uses a locale-appropriate numeric range based on reported `°C`/`°F`, title comes from sensor key, units come from Ecowitt, humidity/soil moisture use `0–100`, `wind.wind_direction` uses `0–360` compass ticks and `ticksAngle=360`, `wind.wind_speed` / `wind.wind_gust` use speed-appropriate scales, pressure uses reported pressure-unit ranges, rainfall uses `LinearGauge`, `solar_and_uvi.uvi` uses `0–11`, `solar_and_uvi.solar` uses `LinearGauge`, CO2 uses `0–2000 ppm`, and PM sensors use suitable scales. Out-of-range current readings expand inferred maxima; explicit `min` / `max` always win.
 
@@ -317,6 +333,8 @@ Not for current real-time retrieval. They are saved for weather purposes later.
 * Adds `Ecowitt_Weather_API::get_history()` for Ecowitt `device/history`, `{unit,list}` conversion, source-unit conversion, invalid/unknown reading omission, safe errors, and secret scrubbing.
 * Adds `source="ecowitt"` trend-chart history for pressure, indoor humidity, observed lightning activity, and lightning distance; supports `hours`, `cycle_type`, `call_back`, pressure source/unit selection, local fallback source, and reset/unknown lightning handling.
 * Bundles uPlot **1.6.32** (MIT): `uPlot.iife.min.js`, `uPlot.min.css`, `LICENSE`; accessible SVG fallback; automatic interactive rendering.
+* Makes every numeric `battery.*` gauge default to horizontal appropriate scaling: percentage `0–100`, binary `0 normal / 1 low`, pentastep `0–5`, honest numeric voltage/unknown readings, no invented percentage-of-full. Known documented Ecowitt battery keys are recognised; explicit type/scale/range/ticks remain authoritative.
+* Adds gauge sizing `size="50%"`, `scale="0.5"`, `scale="50%"`; percentage scaling `10%`–`400%`, numeric scaling `0.1`–`4`; numeric `size`, `width`, `height`, `min`, `max`, `size="50%"`, etc. remain supported. `size="50%"` / `scale="0.5"` render half-size; `size="50%"` scales default dimensions, while `scale` also scales explicit dimensions.
 * Aligns plugin header, runtime `ECOWITT_WEATHER_VERSION`, `Ecowitt_Weather_Plugin::VERSION`, and readme stable tag at **1.2.5**.
 
 = Unreleased =

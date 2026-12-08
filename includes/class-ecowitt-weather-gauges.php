@@ -270,7 +270,12 @@ class Ecowitt_Weather_Gauges {
 		}
 
 		$atts   = is_array( $atts ) ? $atts : array();
-		if ( 'lightning.count' === strtolower( $key ) && empty( $atts['orientation'] ) ) {
+		if ( self::is_battery_key( $key ) ) {
+			if ( empty( $atts['type'] ) || 'auto' === strtolower( trim( (string) $atts['type'] ) ) ) {
+				$atts['type'] = 'linear';
+			}
+		}
+		if ( ( self::is_battery_key( $key ) || 'lightning.count' === strtolower( $key ) ) && empty( $atts['orientation'] ) ) {
 			$atts['orientation'] = 'horizontal';
 		}
 		$system = Ecowitt_Weather_Units::current_system();
@@ -512,16 +517,35 @@ class Ecowitt_Weather_Gauges {
 		if ( 'linear' === $type && ! empty( $atts['orientation'] ) && 'horizontal' === strtolower( (string) $atts['orientation'] ) ) {
 			$size_default = array( 320, 140 );
 		}
+		if ( self::is_battery_key( $key ) && 'linear' === $type && ! empty( $atts['orientation'] ) && 'horizontal' === strtolower( (string) $atts['orientation'] ) ) {
+			$size_default = array( 320, 90 );
+		}
 
-		$size = isset( $atts['size'] ) && is_numeric( $atts['size'] ) ? max( 80, (float) $atts['size'] ) : null;
-		if ( null !== $size ) {
-			$size_default = array( $size, $size );
+		$size_raw = isset( $atts['size'] ) ? trim( (string) $atts['size'] ) : '';
+		$scale_factor = 1.0;
+
+		if ( '' !== $size_raw ) {
+			if ( is_numeric( $size_raw ) ) {
+				$size = max( 80.0, (float) $size_raw );
+				$size_default = array( $size, $size );
+			} elseif ( preg_match( '/^(\\d+(?:\\.\\d+)?)%$/', $size_raw, $size_percent ) ) {
+				$scale_factor = max( 0.1, min( 4.0, (float) $size_percent[1] / 100.0 ) );
+			}
+		}
+
+		if ( isset( $atts['scale'] ) ) {
+			$scale_raw = trim( (string) $atts['scale'] );
+			if ( preg_match( '/^(\\d+(?:\\.\\d+)?)%$/', $scale_raw, $scale_percent ) ) {
+				$scale_factor = max( 0.1, min( 4.0, (float) $scale_percent[1] / 100.0 ) );
+			} elseif ( is_numeric( $scale_raw ) && (float) $scale_raw > 0.0 ) {
+				$scale_factor = max( 0.1, min( 4.0, (float) $scale_raw ) );
+			}
 		}
 
 		$width  = isset( $atts['width'] ) && is_numeric( $atts['width'] ) ? max( 80, (int) $atts['width'] ) : $size_default[0];
 		$height = isset( $atts['height'] ) && is_numeric( $atts['height'] ) ? max( 80, (int) $atts['height'] ) : $size_default[1];
-		$width  = (int) $width;
-		$height = (int) $height;
+		$width  = max( 1, (int) round( $width * $scale_factor ) );
+		$height = max( 1, (int) round( $height * $scale_factor ) );
 
 		$options = array(
 			'width'             => $width,
@@ -541,6 +565,17 @@ class Ecowitt_Weather_Gauges {
 			'borders'           => self::attr_bool( isset( $atts['borders'] ) ? $atts['borders'] : 'true', true ),
 		);
 
+		if ( array_key_exists( 'barProgress', $inferred ) ) {
+			// Do not show progress without a real scale.
+			// Explicit min + max or bar_progress can re-enable it; bar_progress can disable it.
+			$options['barProgress'] = (bool) $inferred['barProgress'];
+			if ( ! $inferred['barProgress'] && isset( $atts['min'], $atts['max'] ) && is_numeric( $atts['min'] ) && is_numeric( $atts['max'] ) ) {
+				$options['barProgress'] = true;
+			}
+			if ( isset( $atts['bar_progress'] ) ) {
+				$options['barProgress'] = self::attr_bool( $atts['bar_progress'], (bool) $options['barProgress'] );
+			}
+		}
 		if ( ! empty( $inferred['ticksAngle'] ) ) {
 			$options['ticksAngle'] = $inferred['ticksAngle'];
 		}
@@ -618,6 +653,166 @@ class Ecowitt_Weather_Gauges {
 	}
 
 	/**
+	 * Whether a sensor key is an Ecowitt battery reading.
+	 *
+	 * @param string $key Sensor key.
+	 * @return bool
+	 */
+	private static function is_battery_key( $key ) {
+		return 0 === strpos( strtolower( (string) $key ), 'battery.' );
+	}
+
+	/**
+	 * Identify documented battery encodings without guessing unknown hardware.
+	 *
+	 * @param string $key_lc Lowercase sensor key.
+	 * @param string $unit   Reported unit.
+	 * @return string percentage|binary|pentastep|voltage|generic
+	 */
+	private static function battery_kind( $key_lc, $unit ) {
+		$unit_lc = strtolower( trim( (string) $unit ) );
+		if ( false !== strpos( $unit_lc, '%' ) || in_array( $key_lc, array( 'battery.ws6006_console' ), true ) ) {
+			return 'percentage';
+		}
+		if ( in_array( $unit_lc, array( 'v', 'volt', 'volts', 'voltage' ), true ) || in_array( $key_lc, self::voltage_battery_keys(), true ) ) {
+			return 'voltage';
+		}
+		if ( in_array( $key_lc, self::pentastep_battery_keys(), true ) ) {
+			return 'pentastep';
+		}
+		if ( in_array( $key_lc, self::binary_battery_keys(), true ) ) {
+			return 'binary';
+		}
+		return 'generic';
+	}
+
+	/**
+	 * Battery keys using Ecowitt pentastep 0–5 encoding.
+	 *
+	 * @return string[]
+	 */
+	private static function pentastep_battery_keys() {
+		$keys = array(
+			'battery.lightning_sensor',
+			'battery.aqi_combo_sensor',
+			'battery.water_leak_sensor_ch1',
+			'battery.water_leak_sensor_ch2',
+			'battery.water_leak_sensor_ch3',
+			'battery.water_leak_sensor_ch4',
+			'battery.pm25_sensor_ch1',
+			'battery.pm25_sensor_ch2',
+			'battery.pm25_sensor_ch3',
+			'battery.pm25_sensor_ch4',
+		);
+		return $keys;
+	}
+
+	/**
+	 * Battery keys using Ecowitt binary 1-low/0-normal encoding.
+	 *
+	 * @return string[]
+	 */
+	private static function binary_battery_keys() {
+		$keys = array(
+			'battery.t_rh_p_sensor',
+			'battery.outdoor_t_rh_sensor',
+			'battery.sensor_array',
+		);
+		for ( $i = 1; $i <= 8; $i++ ) {
+			$keys[] = 'battery.temp_humidity_sensor_ch' . $i;
+		}
+		return $keys;
+	}
+
+	/**
+	 * Battery keys documented as voltage when no explicit unit is returned.
+	 *
+	 * @return string[]
+	 */
+	private static function voltage_battery_keys() {
+		$keys = array(
+			'battery.ws1900_console',
+			'battery.ws1800_console',
+			'battery.console',
+			'battery.wind_sensor',
+			'battery.haptic_array_battery',
+			'battery.haptic_array_capacitor',
+			'battery.sonic_array',
+			'battery.rainfall_sensor',
+			'battery.bgt_sensor',
+		);
+		for ( $i = 1; $i <= 16; $i++ ) {
+			$keys[] = 'battery.soilmoisture_sensor_ch' . $i;
+			$keys[] = 'battery.soilmoisture_ec_sensor_ch' . $i;
+		}
+		for ( $i = 1; $i <= 8; $i++ ) {
+			$keys[] = 'battery.temperature_sensor_ch' . $i;
+			$keys[] = 'battery.leaf_wetness_sensor_ch' . $i;
+		}
+		for ( $i = 1; $i <= 4; $i++ ) {
+			$keys[] = 'battery.ldsbatt_' . $i;
+		}
+		return $keys;
+	}
+
+	/**
+	 * Horizontal, honestly scaled profile for any Ecowitt battery reading.
+	 *
+	 * @param string $key_lc Lowercase sensor key.
+	 * @param string $unit   Reported unit.
+	 * @return array
+	 */
+	private static function battery_profile( $key_lc, $unit ) {
+		$kind = self::battery_kind( $key_lc, $unit );
+		$profile = array(
+			'type'       => 'linear',
+			'min'        => 0.0,
+			'max'        => 1.0,
+			'valueDec'   => 0,
+			'barWidth'   => 12,
+			'minorTicks' => 0,
+			'highlights' => array(),
+			'kind'       => $kind,
+		);
+
+		if ( 'percentage' === $kind ) {
+			$profile['max']      = 100.0;
+			$profile['valueDec'] = 0;
+			$profile['majorTicks'] = array( 0, 20, 40, 60, 80, 100 );
+			$profile['highlights'] = array(
+				array( 'from' => 0, 'to' => 20, 'color' => '#f44336' ),
+				array( 'from' => 20, 'to' => 50, 'color' => '#ffc107' ),
+				array( 'from' => 50, 'to' => 100, 'color' => '#4caf50' ),
+			);
+		} elseif ( 'binary' === $kind ) {
+			// Ecowitt binary battery: 0 = normal, 1 = low; not percentage remaining.
+			$profile['max']        = 1.0;
+			$profile['majorTicks'] = array( 'Normal', 'Low' );
+			$profile['highlights'] = array(
+				array( 'from' => 0, 'to' => 0.5, 'color' => '#4caf50' ),
+				array( 'from' => 0.5, 'to' => 1, 'color' => '#f44336' ),
+			);
+		} elseif ( 'pentastep' === $kind ) {
+			// Ecowitt pentastep: 0 almost depleted; 1 = 1~20%; 2~5 progressively fuller.
+			$profile['max']        = 5.0;
+			$profile['majorTicks'] = array( 0, 1, 2, 3, 4, 5 );
+			$profile['highlights'] = array(
+				array( 'from' => 0, 'to' => 1, 'color' => '#f44336' ),
+				array( 'from' => 1, 'to' => 2, 'color' => '#ffc107' ),
+				array( 'from' => 2, 'to' => 5, 'color' => '#4caf50' ),
+			);
+		} else {
+			// Voltage scales are hardware-specific; unknown encodings are numeric,
+			// not falsely rendered as percentage remaining. Supply min/max if known.
+			$profile['valueDec']   = 'voltage' === $kind ? 2 : 1;
+			$profile['barProgress'] = false;
+			$profile['majorTicks'] = array();
+		}
+
+		return $profile;
+	}
+
+	/**
 	 * Infer range/type/units/style for known weather sensors.
 	 *
 	 * @param string $key   Sensor key.
@@ -628,6 +823,10 @@ class Ecowitt_Weather_Gauges {
 	private static function inferred_profile( $key, $unit, $value ) {
 		$key_lc        = strtolower( $key );
 		$unit_lc       = strtolower( $unit );
+
+		if ( self::is_battery_key( $key_lc ) ) {
+			return self::battery_profile( $key_lc, $unit );
+		}
 		$is_celsius    = false !== strpos( $unit, 'C' ) || false !== strpos( $unit, '℃' ) || false !== strpos( $unit, '°C' );
 		$is_celsius    = $is_celsius || false !== stripos( $unit, 'celsius' );
 		$is_fahrenheit = false !== strpos( $unit, 'F' ) || false !== strpos( $unit, '°F' ) || false !== strpos( $unit, 'ºF' ) || false !== strpos( $unit, '℉' );

@@ -61,6 +61,9 @@
 <h2>All numeric sensors</h2>
 [ecowitt_all_gauges]
 
+<h2>Battery sensors — 50% size</h2>
+[ecowitt_all_gauges group="battery" size="50%"]
+
 <h2>All numeric sensors — grouped examples</h2>
 <h3>Outdoor</h3>
 [ecowitt_all_gauges group="outdoor"]
