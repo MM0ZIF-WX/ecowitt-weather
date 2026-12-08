@@ -340,7 +340,7 @@ Not for current real-time retrieval. They are saved for weather purposes later.
 * Adds gauge sizing `size="50%"`, `scale="0.5"`, `scale="50%"`; percentage scaling `10%`–`400%`, numeric scaling `0.1`–`4`; numeric `size`, `width`, `height`, `min`, `max`, `size="50%"`, etc. remain supported. `size="50%"` / `scale="0.5"` render half-size; `size="50%"` scales default dimensions, while `scale` also scales explicit dimensions.
 * Aligns plugin header, runtime `ECOWITT_WEATHER_VERSION`, `Ecowitt_Weather_Plugin::VERSION`, and readme stable tag at **1.2.5**.
 
-= Unreleased =
+= 1.2.1 =
 * Adds scheduled edge-triggered email alerts: administrator Battery Low Levels; subscriber Frost, Lightning nearby, Pressure dropping fast, Fog-likely risk, and Extreme heat.
 * Adds subscriber recipients, WordPress Subscriber-role recipients, per-alert switches, configurable thresholds, reusable plain-text email template, one-event latching, trend history, retry-on-`wp_mail()`-failure, concurrency locking, and cleanup.
 * Handles documented Ecowitt binary, pentastep, percentage, voltage, and other battery readings where reported; unknown readings do not clear active events.
