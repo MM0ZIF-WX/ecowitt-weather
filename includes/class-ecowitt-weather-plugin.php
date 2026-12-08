@@ -22,7 +22,7 @@ class Ecowitt_Weather_Plugin {
 	/**
 	 * Plugin version.
 	 */
-	const VERSION = '1.2.0';
+	const VERSION = '1.2.5';
 
 	/**
 	 * Boot hooks.

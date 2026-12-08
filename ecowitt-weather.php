@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ECOWITT_WEATHER_VERSION', '1.2.0' );
+define( 'ECOWITT_WEATHER_VERSION', '1.2.5' );
 define( 'ECOWITT_WEATHER_FILE', __FILE__ );
 define( 'ECOWITT_WEATHER_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ECOWITT_WEATHER_URL', plugin_dir_url( __FILE__ ) );
