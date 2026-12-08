@@ -4,7 +4,7 @@ Tags: ecowitt, weather, shortcodes, sensors, weather station
 Requires at least: 5.8
 Tested up to: 8.1
 Requires PHP: 7.4
-Stable tag: 1.2.5
+Stable tag: 1.2.6
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -328,6 +328,9 @@ The sensor was not returned by Ecowitt for your device, or the key name differs.
 Not for current real-time retrieval. They are saved for weather purposes later.
 
 == Changelog ==
+
+= 1.2.6 =
+* Bumps version to **1.2.6**; aligns plugin header, `ECOWITT_WEATHER_VERSION`, `Ecowitt_Weather_Plugin::VERSION`, readme stable tag, and changelog.
 
 = 1.2.5 =
 * Adds `Ecowitt_Weather_API::get_history()` for Ecowitt `device/history`, `{unit,list}` conversion, source-unit conversion, invalid/unknown reading omission, safe errors, and secret scrubbing.
