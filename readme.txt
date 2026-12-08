@@ -4,7 +4,7 @@ Tags: ecowitt, weather, shortcodes, sensors, weather station
 Requires at least: 5.8
 Tested up to: 8.1
 Requires PHP: 7.4
-Stable tag: 1.2.7
+Stable tag: 1.2.8
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -301,6 +301,65 @@ The test button requests `https://api.ecowitt.net/api/v3/device/real_time` with 
 * Optional unit ids can be injected with the `ecowitt_weather_real_time_query` filter (`temp_unitid`, `pressure_unitid`, `wind_speed_unitid`, `rainfall_unitid`, `solar_irradiance_unitid`, `capacity_unitid`).
 * Ecowitt also offers `device/list`, `device/callbacks`, `device/info`, and `device/history`; this plugin's shortcodes use `device/real_time`. `Ecowitt_Weather_API::get_device_list()`, `Ecowitt_Weather_API::get_available_callbacks()`, `Ecowitt_Weather_API::get_location()` are available for later weather features.
 
+== Gutenberg Blocks ==
+
+All existing shortcodes remain supported. In the block editor, open **+ / Blocks → Ecowitt Weather**. Blocks are **server-rendered**; `save` returns no duplicated frontend markup, frontend rendering reuses existing renderers, and no React/npm build, API keys, or separate scripts are required. Editor preview uses WordPress **ServerSideRender** when available, with a clear fallback message otherwise. Blocks require Gutenberg + WordPress **5.8+**; shortcode rendering doesn’t depend on blocks. No block wraps or alters shortcode output; `className`, `align`, `class`, `size`, `scale`, `min`, `max`, `title`, `unit`, `precision`, `unit_system`, `type`, `orientation`, and related shortcode options map to existing output. **Unknown readings are not invented.**
+
+=== Blocks ===
+
+* **Ecowitt Sensor** `ecowitt-weather/sensor`
+  - `sensor`, e.g. `outdoor.temperature`, `indoor.humidity`, `pressure.relative`, `lightning.count`, `battery.lightning_sensor`
+  - `label`, `unit`, `time`, `precision`, `unit_system`, `className`, `align`
+* **Ecowitt Sensor Gauge** `ecowitt-weather/sensor-gauge`
+  - `sensor`, `type="auto|radial|linear"`, `title`, `label`, `units`, `min`, `max`
+  - `size="50%"`, `size="320"`, `scale="0.5"`, `scale="50%"`, `width`, `height`, `orientation="horizontal|vertical"`
+  - `bar_width`, `major_ticks`, `highlights`, `stale_after`, `animation`, `refresh`, `unit_system`, `precision`
+  - **All `battery.*` numeric sensors** use correct percentage / binary `0 normal, 1 low` / pentastep `0–5` / voltage / unknown profiles where known. Battery `1` is not rendered as `full`. Explicit `min`, `max`, `type`, `orientation`, `size`, `scale`, `major_ticks`, etc. remain authoritative.
+* **Ecowitt All Sensors** `ecowitt-weather/all-sensors`
+  - `group="battery|outdoor|indoor|wind|..."`, `search`, `label`, `unit`, `time`, `precision`, `unit_system`
+* **Ecowitt All Gauges** `ecowitt-weather/all-gauges`
+  - `group="battery"`, `search`, `type`, `size="50%"`, `scale="0.5"`, `width`, `height`, `orientation`, `unit_system`, `precision`, `animation`, `refresh`
+  - `size="50%"` halves rendered width + height without changing `min` / `max`; `scale="50%"` / `scale="0.5"` scales output; `scale="2"` doubles. Values accepted are clamped `10%`–`400%` / `0.1`–`4`; numeric `size`, `width`, `height`, explicit `min`, `max`, etc. remain supported.
+* **Ecowitt Trend Chart** `ecowitt-weather/trend-chart`
+  - `metric="pressure|indoor_humidity|lightning|lightning_distance"`, `hours`, `width`, `height`, `title`, `unknown`, `class`
+  - `source="local|ecowitt"`, `cycle_type="auto|5min|30min|4hour|1day"`, `pressure_source="auto|relative|absolute"`, `pressure_unitid`, `call_back`
+* **Convenience charts**
+  - `ecowitt-weather/pressure-chart`
+  - `ecowitt-weather/indoor-humidity-chart`
+  - `ecowitt-weather/lightning-chart`
+  - `ecowitt-weather/lightning-distance-chart`
+* **Ecowitt Current Conditions** `ecowitt-weather/current-conditions`
+* **Ecowitt Alert Banner** `ecowitt-weather/alert-banner`
+  - `frost`, `lightning`, `title`, `empty`, `className`, `align`
+  - Public warnings use saved thresholds; doesn’t consume/reset email latches.
+* **Ecowitt Weather Badge** `ecowitt-weather/weather-badge`
+  - `alt`, `label`, `width`, `height`, `className`, `align`; actual generated image `480 × 150`; PHP GD required; `width`, `height` affect display size.
+* **Ecowitt Shortcode** `ecowitt-weather/shortcode`
+  - `shortcode`, e.g. `[ecowitt_current_conditions]`, `[ecowitt_outdoor_temperature]`, `[ecowitt_pressure_chart hours="24"]`
+  - Scoped to shortcode tags beginning `ecowitt`; doesn’t render arbitrary non-Ecowitt shortcodes. Use WordPress core Shortcode only when needed.
+  - `className`, `align` are block wrapper attributes; shortcode-specific `class` can be included inside `shortcode`.
+
+=== Example saved block markup ===
+
+```html
+<!-- wp:ecowitt-weather/sensor-gauge {"sensor":"battery.lightning_sensor","size":"50%","title":"Lightning battery"} /-->
+<!-- wp:ecowitt-weather/all-gauges {"group":"battery","size":"50%"} /-->
+<!-- wp:ecowitt-weather/pressure-chart {"source":"ecowitt","cycle_type":"5min","hours":24,"width":720,"height":280} /-->
+<!-- wp:ecowitt-weather/trend-chart {"metric":"lightning","source":"ecowitt","hours":24} /-->
+<!-- wp:ecowitt-weather/sensor {"sensor":"outdoor.temperature","precision":1,"unit_system":"metric"} /-->
+<!-- wp:ecowitt-weather/current-conditions /-->
+<!-- wp:ecowitt-weather/alert-banner /-->
+```
+
+=== Developer notes ===
+
+* PHP `Ecowitt_Weather_Blocks::register()`, hooks `init` priority `30` after shortcodes. Block names `ecowitt-weather/*`. Renderers reuse `Ecowitt_Weather_Shortcodes`, `Ecowitt_Weather_Gauges`, `Ecowitt_Weather_Extras`, `Ecowitt_Weather_Badge`.
+* Attributes are scalar-sanitized; shortcode renderers escape output. `render_callback` returns frontend HTML; no arbitrary HTML inside block saved markup. `supports.html=false`, `align`, `className`, `customClassName`; `api_version=2`.
+* Editor `assets/js/ecowitt-blocks.js`, WordPress `wp-blocks`, `wp-element`, `wp-i18n`, `wp-components`, `wp-block-editor`, `wp-server-side-render`. JS registration has `InspectorControls`, `PanelBody`, `TextControl`, `TextareaControl`, `SelectControl`, `ToggleControl`, `ServerSideRender`, and `save=null`.
+* Shortcode shortcut `[ecowitt_*]` remains easiest for custom templates; no shortcode registrations replaced or removed. Block registration doesn’t call `do_shortcode` for arbitrary content except scoped **Ecowitt Shortcode**.
+* Conditional availability + block styles are host theme responsibility; core `.ecowitt-*`, `.alignwide`, `.alignfull`, `.alignleft`, `.alignright`, `.aligncenter`, `.ecowitt-gauge`, `.ecowitt-weather`, `.ecowitt-uplot-target`, etc. remain. Half-size gauges shrink canvas; CSS `max-width:100%` may shrink but won’t upscale. Gauge **value range** vs **display scale** are separate.
+* No real WordPress editor test in repo; tests cover PHP registration/render + JS registration + ServerSideRender; actual Gutenberg insertion/save + frontend + theme styles + ServerSideRender need staging verification.
+
 == Updates ==
 
 === GitHub updates + automatic updates ===
@@ -343,6 +402,12 @@ The sensor was not returned by Ecowitt for your device, or the key name differs.
 Not for current real-time retrieval. They are saved for weather purposes later.
 
 == Changelog ==
+
+= 1.2.8 =
+* Adds **server-rendered Gutenberg blocks**: Sensor; Sensor Gauge; All Sensors; All Gauges; Trend; Pressure; Indoor Humidity; Lightning Activity; Lightning Distance; Current Conditions; Alert Banner; Weather Badge; scoped Ecowitt Shortcode.
+* Blocks reuse existing renderers + shortcodes, preserving output + settings; no npm/React build; SVG/uPlot, battery profiles, size `50%`, `scale="0.5"`, `scale="50%"`, min/max + layout attributes; local + Ecowitt history + metric + cycle + pressure + unit options.
+* Registers `ecowitt-weather/*`, block inspector `assets/js/ecowitt-blocks.js`, `ServerSideRender`, `InspectorControls`, WordPress `wp-block-editor`, `wp-server-side-render`, `save=null`, `render_callback`, `api_version=2`; all shortcodes remain supported.
+* Adds documentation + version + changelog; rebuild verified `ecowitt-weather.zip`.
 
 = 1.2.7 =
 * Publishes verified GitHub Release asset **`ecowitt-weather.zip`**, correctly rooted under `ecowitt-weather/`, for WordPress plugins-dashboard + auto-update testing; aligns version + stable tag + changelog; excludes accidental/downloaded packaging content.

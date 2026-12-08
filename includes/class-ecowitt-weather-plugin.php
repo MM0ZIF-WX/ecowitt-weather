@@ -22,7 +22,7 @@ class Ecowitt_Weather_Plugin {
 	/**
 	 * Plugin version.
 	 */
-	const VERSION = '1.2.7';
+	const VERSION = '1.2.8';
 
 	/**
 	 * Boot hooks.
@@ -32,6 +32,7 @@ class Ecowitt_Weather_Plugin {
 
 		add_action( 'init', array( 'Ecowitt_Weather_Shortcodes', 'register' ) );
 		add_action( 'init', array( 'Ecowitt_Weather_Extras', 'init' ), 20 );
+		add_action( 'init', array( 'Ecowitt_Weather_Blocks', 'register' ), 30 );
 		add_action( 'init', array( 'Ecowitt_Weather_Badge', 'init' ), 20 );
 		add_action( 'init', array( 'Ecowitt_Weather_Gauges', 'init' ), 20 );
 
