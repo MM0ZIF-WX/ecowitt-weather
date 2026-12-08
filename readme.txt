@@ -40,6 +40,129 @@ Examples:
     [ecowitt_all_sensors group="outdoor"]
     [ecowitt sensor="pressure.relative" unit="false"]
 
+== Email Alerts ==
+
+Configure alerts on **Ecowitt Weather → Email Alerts**, with sections **Administrator Email Alerts**, **Subscriber Weather Alerts**, and **Subscriber Email Template**. The separate **Email Alerts** page is registered under the existing Ecowitt Weather menu; core API connection settings remain on the main **Ecowitt Weather** page. Save your Ecowitt API connection first.
+
+Alerts are checked on WordPress scheduling. The **Check Interval** can be set from 60 to 3600 seconds (default 300). For reliable timing, run WP-Cron from your server scheduler instead of relying on website visits; the alert checks themselves do not require a reader to view a page. Checks request fresh Ecowitt readings. Temperatures, pressure, wind, and distance are evaluated in Celsius, hPa, km/h, and km respectively, regardless of the gauge display unit profile.
+
+=== Administrator-only: Battery Low Levels ===
+
+When **Battery Low Levels** is enabled, the WordPress administrator email receives a message for each `battery.*` sensor that enters a low condition. This administrator alert is not sent to subscriber recipients. Per-sensor latches prevent repeated messages while that sensor remains low; a sensor must return to normal before it can trigger again. Unknown readings do not incorrectly clear an active alert.
+
+Supported Ecowitt encodings are read per sensor where documented: binary `0` normal / `1` low; pentastep `0` almost depleted, `1` battery 1–20%, `2`–`5` progressively fuller; percentage readings; and voltage readings in volts. **Battery Low Percentage** and **Battery Low Voltage** set the relevant thresholds. Voltage “low” depends on sensor hardware; check the manufacturer’s full/empty voltage. Unknown encodings are left unknown rather than guessed.
+
+=== Subscriber recipients ===
+
+When **Enable Subscriber Alerts** is enabled, messages go to addresses listed in **Subscriber Recipients**, one per line (commas and semicolons are also accepted). Invalid addresses are discarded. Optionally, **Include WordPress Subscribers** adds users in WordPress’s `subscriber` role. Recipients can be added with the `ecowitt_weather_subscriber_recipients` filter. The administrator-only Battery Low Levels alert is not included. Selections under **Subscriber Alert Types** apply to all included recipients; individual WordPress-subscriber users can opt out on their WordPress profile. Per-alert choices for individual users are not added.
+
+=== Subscriber alerts ===
+
+* **Frost warning.** Outdoor temperature at `outdoor.temperature` is at or below **Frost Threshold** in °C. Default **2 °C**. It clears when a readable outdoor temperature is above the threshold.
+* **Lightning nearby.** Real Ecowitt `lightning.count` + `lightning.distance` data, not a forecast. Trigger when observed strike count increases with distance at or within **X km** (`lightning_distance_km`) in **Y minutes** (`lightning_window_minutes`). The saved settings are **Lightning Distance X (km)** and **Lightning Window Y (minutes)**. Observed event timing starts when this plugin first sees a count increase; intermediate readings that occur between checks cannot be reconstructed. Ecowitt reports a daily strike counter; count resets/rollovers and unknown readings are not treated as strikes.
+* **Pressure dropping fast.** Uses `pressure.relative`, or `pressure.absolute` when relative pressure is unavailable. Converts supported pressure units to hPa. Trigger when pressure has fallen by at least **Pressure Drop (hPa)** over **Pressure Trend Window (minutes)**. The trend compares current pressure with the nearest earlier reading at least that old. The event clears when a readable trend no longer meets the drop threshold; it does not require pressure to recover to its former level.
+* **Fog likely (risk, not detection).** A single station cannot confirm fog. The heuristic requires outdoor temperature within **Fog Temperature Margin** (default **1 °C**) of `outdoor.dew_point`, relative humidity at or above **Fog Humidity Minimum** (default **95%**; “near 100%” can be set explicitly), and current `wind.wind_speed` at or below **Fog Calm Wind Maximum** (default **5 km/h**). All readings are required. It clears when any readable condition no longer meets its threshold. Emails call this **fog likely**, not fog detected.
+* **Extreme heat.** Outdoor temperature at or above **Extreme Heat Threshold** in °C. Clears when readable outdoor temperature falls back below the threshold. The default **30 °C** is a starting point, not a local recommendation.
+
+=== “Only once, until it has passed” ===
+
+Every subscriber alert and every per-sensor administrator battery alert is **edge-triggered**. When conditions become true, one template message is sent for that contiguous event. Further checks while conditions remain true do not send more. No repeated reminders are sent. The latch resets only when conditions are clearly false/evaluated as passed; missing sensors, conversion failures, unusable readings, API errors, and unknown readings leave it unchanged rather than resetting it. Once conditions clearly clear, the same event can trigger and email again if it returns. A short-lived lock prevents overlapping checks.
+
+If WordPress `wp_mail()` returns `false`, sending is retried on later checks while the event remains active. Once `wp_mail()` returns `true`, the event is marked notified; `true` means WordPress accepted the message for sending, not proof of final inbox delivery. Mail transport, spam filtering, and mail-server delivery remain outside this plugin.
+
+=== Subscriber template ===
+
+The shared plain-text **Email Subject** and **Email Body** templates are used for Frost, Lightning, Pressure Dropping Fast, Fog-likely, and Extreme Heat. Use `{placeholders}` (or `{{placeholders}}`). Common placeholders:
+
+* `{alert_name}`, `{alert_type}`, `{message}`, `{details}`
+* `{current_value}`, `{unit}`, `{threshold}`, `{triggered_at}`
+* `{site_name}`, `{site_url}`, `{admin_url}`
+* `{sensor_key}`, `{source_value}`, `{source_unit}`
+* `{temperature_c}` (Frost, Fog-likely, Extreme Heat; Fog-likely `temperature_c`, `dew_point_c`, `humidity`, `wind_speed_kmh`, `temperature_dewpoint_delta_c`)
+* Lightning: `{lightning_distance_km}`, `{lightning_count}`, `{lightning_window_minutes}`, `{lightning_distance_threshold_km}`, `{latest_event_at}`
+* Pressure: `{pressure_drop}`, `{pressure_drop_hpa}`, `{pressure_baseline}`, `{pressure_drop_rate_per_hour}`, `{baseline_at}`, `{pressure_drop_minutes}`, `{pressure_drop_threshold_hpa}`
+
+Unknown placeholders are left blank only when passed as empty values; unrelated literal `{text}` is left as written. Email bodies are plain text. Developers can adjust subject, body, headers, recipients, or final mail with `ecowitt_weather_alert_email_subject`, `ecowitt_weather_alert_email_body`, `ecowitt_weather_alert_email_headers`, `ecowitt_weather_alert_email_recipients`, and `ecowitt_weather_alert_mail_result`. Condition-specific integrations can use `ecowitt_weather_battery_low`, `ecowitt_weather_alert_settings`, and `ecowitt_weather_alert_check_interval`.
+
+== More readings, forecasts, and presentation ==
+
+All shortcodes below render escaped output. Missing readings are reported as unknown/unavailable; no missing value is converted into invented weather data. Unit conversion uses Ecowitt readings already returned by the plugin. Additional shortcodes do not require a separate API request unless normal cached real-time data must be refreshed.
+
+=== Pressure trend + classic Zambretti ===
+
+* **`[ecowitt_pressure_trend]`.** Returns `rising`, `falling`, or `steady` over **3 hours**. Current pressure is compared with the nearest earlier reading at least `window_minutes="180"` old. The default `steady_threshold="0.3"` hPa over 3 hours corresponds to the classic `+/-0.1 hPa/hour` Zambretti trend boundary. `show_change="true"` appends the measured change in hPa.
+* **`[ecowitt_zambretti]`.** One-line classic Zambretti forecast, for example **Fair, becoming less settled**. `[ecowitt_forecast]` is an alias. Output begins only when enough real pressure history has accumulated; it reports unknown rather than guessing. Optional `label="..."` prefixes text.
+* Pressure history comes from scheduled checks. Pressure is read from `pressure.relative`, or `pressure.absolute` when relative is unavailable; supported source units are converted to hPa. Current pressure, 3-hour pressure change, wind direction (when readable; wind speed `>= 0.3 m/s` enables its classic minor adjustment), season, and northern/southern hemisphere from saved latitude are used. Northern hemisphere is assumed only when latitude is unavailable.
+* The Zambretti wording used here follows the classic `pywws`/Negretti & Zambra letter tables; **D** is rendered “Fair, becoming less settled.” It is a short-range local forecast, not an official warning or guarantee. Check current conditions and official forecasts for decisions where weather matters. Save enough checks / run WP-Cron to accumulate 3 hours; `[ecowitt_pressure_trend]` can show unknown meanwhile.
+
+=== Wind: Beaufort + compass ===
+
+* **`[ecowitt_beaufort]`.** Outputs **`NW, force 4`** (for example). Sixteen-point compass direction + Beaufort force 0–12 are calculated from `wind.wind_direction` and `wind.wind_speed`. Source speed units are converted to metres per second. `show_name="true"` appends the Beaufort name (Calm, Light air, Light breeze, Moderate breeze, Gale, etc.). `label="..."` prefixes text. Attributes `sensor`, `direction`, `unknown`.
+* **`[ecowitt_compass_point]`.** Outputs `N`, `NNE`, `NE`, `ENE`, `E`, `ESE`, `SE`, `SSE`, `S`, `SSW`, `SW`, `WSW`, `W`, `WNW`, `NW`, `NNW`. Optional `sensor="wind.wind_direction"`. This improves readability; it does not improve sensor accuracy.
+
+=== Cloud base estimate ===
+
+* **`[ecowitt_cloud_base precision="0"]`.** Estimated cloud base in metres using **125 × (outdoor temperature °C − dew-point °C)**. Source temperatures in supported units are converted to Celsius. Temperature/dew-point spread is clamped at zero so saturated or dew-point-exceeding readings show `0 m`, not a negative height. `precision="0..3"`.
+* This is a rough estimate, not measured cloud height; humidity profiles, fog, precipitation, mixing, and local terrain matter. It requires `outdoor.temperature` + `outdoor.dew_point`.
+
+=== Sunrise, sunset, day length, solar noon ===
+
+* **`[ecowitt_sunrise]`.** Local sunrise time.
+* **`[ecowitt_sunset]`.** Local sunset time.
+* **`[ecowitt_day_length]`.** Length of daylight as `Hh Mm`.
+* **`[ecowitt_solar_noon]`.** Solar noon; this implementation uses the midpoint between sunrise and sunset.
+* **`[ecowitt_sun]`.** Combined sunrise, sunset, day length, solar noon sentence.
+* Uses **saved latitude + longitude**. Times use the **WordPress site timezone**. `format="H:i"` controls time formatting for sunrise/sunset/solar noon (and `[ecowitt_sun]`). `date="YYYY-MM-DD"` calculates another local calendar date; empty means today. `[ecowitt_day_length]` accepts `date`. Unknown output explains missing location/date or no sunrise/sunset (for example midnight sun, polar night, or calculation unavailable).
+* Civil sunrise/sunset use standard atmospheric refraction + horizon zenith. Times are calculated locally; no external service or API key is used.
+
+=== UV advice ===
+
+* **`[ecowitt_uv_advice]`.** General sun-protection guidance from `solar_and_uvi.uvi`; optional `sensor`, `label`.
+* Bands: **UVI <3 low**; **3–5 moderate**; **6–7 high**; **8–10 very high**; **11+ extreme**. Advice includes sunscreen/protective clothing, shade, avoiding midday sun, and reapplying sunscreen as appropriate. Invalid/negative/missing UVI is unknown.
+* Boundaries are practical public-information guidance, not medical advice. Individuals with sensitive skin, medication, eyesight needs, or particular medical conditions should seek appropriate professional guidance.
+
+=== Soil moisture guidance ===
+
+* **`[ecowitt_soil_moisture_advice sensor="soil_ch1.soilmoisture"]`.** Optional `label`.
+* Rough gardening bands: **<20% dry, consider watering**; **20–39% drying/check**; **40–59% adequate/improving**; **60–79% moist**; **80%+ wet/avoid watering, check drainage**. Check soil and plant needs first. Requirements vary by soil, crop, container, recent rain, weather, and plant stage. Invalid readings are unknown. Any Ecowitt `soil_ch*.soilmoisture` key can be selected if your station provides it.
+
+=== VPD guidance for greenhouse growers ===
+
+* **`[ecowitt_vpd_advice sensor="outdoor.vpd"]`.** Optional `label`.
+* Source supported VPD units are converted to **kPa**. Rough bands: **<0.4 low VPD / fungal risk**; **0.4–0.8 slightly low**; **0.8–1.2 favorable**; **1.2–1.5 slightly high**; **>1.5 high**. Advice concerns ventilation/drying, humidity, irrigation, cooling, and leaf temperature.
+* Adjust for crop, growth stage, airflow, temperature, humidity, substrate, and target VPD. Choose an appropriate `sensor` if your VPD reading is on another channel. Not a replacement for crop-specific greenhouse controls.
+
+=== Indoor mould risk ===
+
+* **`[ecowitt_indoor_mould_risk sustained_minutes="360" threshold="60" show_current="true"]`.**
+* Flags **Indoor mould risk** when readable `indoor.humidity` has remained **strictly above `threshold`%**, default **60%**, for `sustained_minutes`, default **360 minutes**, with scheduled readings covering the whole period and no reading at/below the threshold in that period. Reports `monitoring`, `clear`, or `unknown` otherwise. Current humidity is shown when `show_current="true"`.
+* Requires scheduled checks and retained history; output cannot infer conditions before recording started. Missing invalid samples are not treated as proof of clear conditions. Humidity alone cannot confirm mould; temperature, condensation, ventilation, and surface dampness also matter. Keeping indoor humidity lower (often around 50%, appropriate for people as well as buildings) reduces risk, but plant/crop humidity needs vary.
+
+=== Current conditions sentence ===
+
+* **`[ecowitt_current_conditions]`.** A short homepage sentence. Example output shape:
+
+  `10.7 °C, NW breeze, pressure rising, rain easing`
+
+* Components are included only when readings support them; nothing is invented. Temperature is shown in Celsius. Wind shows compass + `breeze`, or `calm`; pressure shows `pressure rising/falling/steady`; rain shows `rain`, `no rain`, or `rain easing`. **Rain easing** here means no current rain plus accumulated daily rain, not a measured proof of a recently ended shower. Pressure output requires 3-hour history. Optional `label`, `unknown`.
+
+=== Public alert banner ===
+
+* **`[ecowitt_alert_banner]`.** Public-page version of Frost + Lightning.
+* **Frost warning** uses `outdoor.temperature <= Frost Threshold`. **Lightning nearby** uses observed strikes within `Lightning Distance X (km)` in `Lightning Window Y (minutes)`. Both use saved settings from **Subscriber Weather Alerts**; this banner is independent of whether subscriber emails are enabled. Lightning requires scheduled checks and an observed count increase; unknown readings do not invent warnings.
+* `frost="true|false"`, `lightning="true|false"`, `class`, `title`, `empty`. Empty output is shown only if `empty="..."`; otherwise nothing renders when clear. No email latch is consumed or reset by displaying this banner.
+* `[ecowitt_alert_banner empty="No frost or lightning warnings"]`, `[ecowitt_alert_banner frost="true" lightning="false"]`.
+
+=== Weather badge PNG for forum signatures ===
+
+* **`[ecowitt_weather_badge]`.** Alias `[ecowitt_badge]`. Renders an `<img>` pointing to a dynamically generated **PNG sticker**. It does not wrap it in a link.
+* **Public image URL:** `admin-post.php?action=ecowitt_weather_badge`, prefixed by your WordPress admin URL. `Ecowitt_Weather_Badge::badge_url()` returns it. Logged-in and logged-out visitors can request the image; no Ecowitt keys, API secrets, admin credentials, or raw diagnostic responses are exposed.
+* The **Ecowitt Weather** plugin name, current-conditions sentence, cloud-base/pressure details when available, and generated-badge footer appear on the sticker. Missing weather data renders an honest “Weather data unavailable” badge rather than made-up readings.
+* `class`, `alt` (or `label` for alt text), `width`, `height`. Actual generated image dimensions are 480 × 150; width/height affect display size.
+* `[ecowitt_weather_badge class="signature-weather" alt="Current weather from Ecowitt Weather"]`.
+* **PHP GD required.** If GD is not installed, rendering returns HTTP 503 rather than a fake PNG. A readable system font is used when available; GD’s built-in font is a fallback. Text/rendering details vary by host.
+* PNG output is cached for 300 seconds when transients are available. Administrators can add `refresh=1`. `Ecowitt_Weather_Badge::clear_cache()` clears it. No separate image file is written into the plugin folder.
+
 == Canvas Gauges ==
 
 The bundled, dependency-free **HTML Canvas Gauges v2.1.7** `RadialGauge` + `LinearGauge` library is vendored at `assets/js/gauge.min.js` (MIT license included). No separate `canvas-gauges-master` upload is needed. Styles are provided at `assets/css/ecowitt-gauges.css`. Assets are enqueued automatically when a gauge shortcode is used.
@@ -106,6 +229,8 @@ Initial server rendering includes value/unit fallback text. Browser JavaScript i
 
 == Configuration ==
 
+**Saving safeguards.** Existing Application Key, API Key, MAC, and IMEI values are retained when those fields are omitted or rendered/submitted blank, preventing an accidental blank rendered form from erasing saved credentials. Enter replacements to change values. To intentionally remove saved API details, check **Clear saved API details on save**; leave fields blank or enter replacements as needed. Other submitted values are saved normally. (This applies to API detail fields; it does not disable normal editing or replacement.)
+
 1. Register/login at ecowitt.net.
 2. Open **Private Center** and create an **Application Key** and **API Key**.
 3. Find your weather station **MAC address** (e.g. `FF:FF:FF:FF:FF:FF`). Some devices use **IMEI** instead. At least one of MAC or IMEI is required.
@@ -152,6 +277,14 @@ The sensor was not returned by Ecowitt for your device, or the key name differs.
 Not for current real-time retrieval. They are saved for weather purposes later.
 
 == Changelog ==
+
+= Unreleased =
+* Adds scheduled edge-triggered email alerts: administrator Battery Low Levels; subscriber Frost, Lightning nearby, Pressure dropping fast, Fog-likely risk, and Extreme heat.
+* Adds subscriber recipients, WordPress Subscriber-role recipients, per-alert switches, configurable thresholds, reusable plain-text email template, one-event latching, trend history, retry-on-`wp_mail()`-failure, concurrency locking, and cleanup.
+* Handles documented Ecowitt binary, pentastep, percentage, voltage, and other battery readings where reported; unknown readings do not clear active events.
+* Adds pressure trend + classic Zambretti forecast; Beaufort force + compass; cloud base; sunrise/sunset/day length/solar noon; UV advice; soil-moisture + VPD guidance; sustained indoor mould risk; current-conditions sentence; public Frost/Lightning alert banner.
+* Adds dynamically generated PNG weather badge for forum signatures with `[ecowitt_weather_badge]`, `[ecowitt_badge]`, public image URL, optional PHP GD rendering, and cache. Requires PHP GD for PNG output.
+* Adds `[ecowitt_pressure_trend]`, `[ecowitt_zambretti]`, `[ecowitt_forecast]`, `[ecowitt_beaufort]`, `[ecowitt_compass_point]`, `[ecowitt_cloud_base]`, `[ecowitt_sunrise]`, `[ecowitt_sunset]`, `[ecowitt_day_length]`, `[ecowitt_solar_noon]`, `[ecowitt_sun]`, `[ecowitt_uv_advice]`, `[ecowitt_soil_moisture_advice]`, `[ecowitt_vpd_advice]`, `[ecowitt_indoor_mould_risk]`, `[ecowitt_current_conditions]`, and `[ecowitt_alert_banner]`.
 
 = 1.2.0 =
 * Adds a single **Gauge Unit System** switch: Imperial, Metric, Nautical. Converts compatible gauge values, units, inferred scales, initial output, and AJAX refreshes while leaving unsupported sensors and explicit per-gauge overrides alone.

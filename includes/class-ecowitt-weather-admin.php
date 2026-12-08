@@ -167,6 +167,14 @@ class Ecowitt_Weather_Admin {
 				$field
 			);
 		}
+
+		add_settings_field(
+			'clear_api_details',
+			__( 'Clear saved API details on save', 'ecowitt-weather' ),
+			array( __CLASS__, 'render_clear_api_details' ),
+			self::PAGE_SLUG,
+			self::SETTINGS_SECTION
+		);
 	}
 
 	/**
@@ -250,6 +258,15 @@ class Ecowitt_Weather_Admin {
 	}
 
 	/**
+	 * Render explicit clear checkbox. Blank rendered fields preserve saved details by default.
+	 */
+	public static function render_clear_api_details() {
+		$name = Ecowitt_Weather_Plugin::OPTION_NAME . '[clear_api_details]';
+		$id   = 'ecowitt_weather_clear_api_details';
+		echo '<label for="' . esc_attr( $id ) . '"><input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="1" /> ' . esc_html__( 'Clear saved Application Key, API Key, MAC, and IMEI on save. Leave any fields you want retained blank, or enter replacements.', 'ecowitt-weather' ) . '</label>';
+	}
+
+	/**
 	 * Sanitize settings input.
 	 *
 	 * @param array $input Raw settings.
@@ -259,18 +276,57 @@ class Ecowitt_Weather_Admin {
 		$input = is_array( $input ) ? $input : array();
 		$clean = array();
 
-		$text_keys = array( 'application_key', 'api_key', 'mac', 'imei' );
+		// Read current values once; omitted form fields must not become blank.
+		$current_for_optional_keys = function_exists( 'get_option' ) ? get_option( Ecowitt_Weather_Plugin::OPTION_NAME, array() ) : array();
+		if ( ! is_array( $current_for_optional_keys ) ) {
+			$current_for_optional_keys = array();
+		}
+
+		$text_keys        = array( 'application_key', 'api_key', 'mac', 'imei' );
+		$clear_api_details = ! empty( $input['clear_api_details'] );
 		foreach ( $text_keys as $key ) {
-			$raw = isset( $input[ $key ] ) ? $input[ $key ] : '';
+			$saved_value = isset( $current_for_optional_keys[ $key ] ) && is_scalar( $current_for_optional_keys[ $key ] ) ? (string) $current_for_optional_keys[ $key ] : '';
+			if ( ! array_key_exists( $key, $input ) ) {
+				// Preserve saved values when a caller/form omits a field unless clearing was explicitly requested.
+				$clean[ $key ] = $clear_api_details ? '' : $saved_value;
+				continue;
+			}
+
+			$raw = $input[ $key ];
 			if ( ! is_scalar( $raw ) ) {
 				$raw = '';
 			}
-			$raw           = function_exists( 'wp_unslash' ) ? wp_unslash( (string) $raw ) : stripslashes( (string) $raw );
-			$clean[ $key ] = trim( sanitize_text_field( $raw ) );
+			$raw         = function_exists( 'wp_unslash' ) ? wp_unslash( (string) $raw ) : stripslashes( (string) $raw );
+			$raw         = trim( (string) $raw );
+			$raw_for_set = trim( sanitize_text_field( $raw ) );
+
+			if ( '' === $raw && '' !== $saved_value && ! $clear_api_details ) {
+				// Blank rendered/cached fields do not erase saved API details; explicit clearing is separate.
+				$clean[ $key ] = $saved_value;
+			} elseif ( $clear_api_details && '' === $raw_for_set ) {
+				$clean[ $key ] = '';
+			} else {
+				$clean[ $key ] = $raw_for_set;
+			}
 		}
 
-		$clean['latitude']  = self::sanitize_coordinate( isset( $input['latitude'] ) ? $input['latitude'] : ( isset( $input['lat'] ) ? $input['lat'] : '' ), -90, 90, 'latitude' );
-		$clean['longitude'] = self::sanitize_coordinate( isset( $input['longitude'] ) ? $input['longitude'] : ( isset( $input['lon'] ) ? $input['lon'] : '' ), -180, 180, 'longitude' );
+		$latitude_raw   = array_key_exists( 'latitude', $input ) ? $input['latitude'] : ( array_key_exists( 'lat', $input ) ? $input['lat'] : '' );
+		$longitude_raw  = array_key_exists( 'longitude', $input ) ? $input['longitude'] : ( array_key_exists( 'lon', $input ) ? $input['lon'] : '' );
+		$latitude_blank = null === $latitude_raw || ( is_scalar( $latitude_raw ) && '' === trim( (string) $latitude_raw ) );
+		$longitude_blank = null === $longitude_raw || ( is_scalar( $longitude_raw ) && '' === trim( (string) $longitude_raw ) );
+		$saved_latitude = isset( $current_for_optional_keys['latitude'] ) ? $current_for_optional_keys['latitude'] : '';
+		$saved_longitude = isset( $current_for_optional_keys['longitude'] ) ? $current_for_optional_keys['longitude'] : '';
+
+		if ( $latitude_blank && '' !== trim( (string) $saved_latitude ) ) {
+			$clean['latitude'] = (string) $saved_latitude;
+		} else {
+			$clean['latitude'] = self::sanitize_coordinate( $latitude_raw, -90, 90, 'latitude' );
+		}
+		if ( $longitude_blank && '' !== trim( (string) $saved_longitude ) ) {
+			$clean['longitude'] = (string) $saved_longitude;
+		} else {
+			$clean['longitude'] = self::sanitize_coordinate( $longitude_raw, -180, 180, 'longitude' );
+		}
 
 		// Preserve cache duration if it was not rendered, or set a safe default.
 		$current_duration = 300;

@@ -3,7 +3,7 @@
  * Plugin Name:       Ecowitt Weather
  * Plugin URI:        https://www.ecowitt.net
  * Description:       Displays Ecowitt.net sensor readings. Every sensor gets its own shortcode, plus an all-sensors shortcode. Admin settings hold Ecowitt API credentials, device identity, and latitude/longitude, with a test button that fetches the last set of records.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires at least: 5.8
  * Requires PHP:     7.4
  * Author:           Marcus Hazel-McGown - MM0ZIF - https://mm0zif.radio
@@ -29,6 +29,9 @@ require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-renderer.php
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-shortcodes.php';
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-gauges.php';
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-admin.php';
+require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-alerts.php';
+require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-extras.php';
+require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-badge.php';
 require_once ECOWITT_WEATHER_PATH . 'includes/class-ecowitt-weather-plugin.php';
 
 /**
